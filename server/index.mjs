@@ -39,6 +39,10 @@ import { registerBrowserRoutes } from './routes/browser.mjs'
 import { isUpdateMaintenance, updateControlAuthorized, checkListeners } from './updates/runtime.mjs'
 import { RoxyIntegrationStore } from './browser/roxyStore.mjs'
 import { RoxyIntegrationService } from './browser/roxyService.mjs'
+import { AdbClient } from './devices/adb.mjs'
+import { DeviceStore } from './devices/store.mjs'
+import { DeviceService } from './devices/service.mjs'
+import { registerDeviceRoutes } from './routes/devices.mjs'
 
 const app = express()
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -120,6 +124,13 @@ async function loadLiveCatalog() {
   if (embeddedCore) catalog.listeners = await embeddedListeners(source, coreOptions)
   return catalog
 }
+
+const deviceStore = new DeviceStore(process.env.PPM_DEVICE_STATE_PATH || path.join(persistentRoot ? path.dirname(path.resolve(persistentRoot)) : path.join(root, '.local'), 'devices.json'))
+await deviceStore.initialize()
+const deviceService = new DeviceService({
+  adb: new AdbClient(), store: deviceStore, loadCatalog: loadLiveCatalog,
+  supported: process.env.PPM_PORTABLE === '1' || process.env.NODE_ENV !== 'production',
+})
 
 if (roxyStore && embeddedCore) {
   roxyService = new RoxyIntegrationService({
@@ -236,6 +247,7 @@ app.use('/api', requireAuth)
 registerUpdateRoutes(app, { service: updateService, auditStore })
 registerTokenRoutes(app, { tokenStore, configured: authConfigured, auditStore })
 registerBrowserRoutes(app, { service: roxyService, auditStore, mutationGate })
+registerDeviceRoutes(app, { service: deviceService, auditStore, mutationGate })
 const api = versionedRegistrar(app, { auditStore })
 registerAutomationRoutes(api, { recoveryService, loadLiveCatalog, auditStore, mutationGate })
 registerObservationRoutes(api, { service: observationService, store: observationStore, auditStore, mutationGate })
@@ -278,10 +290,12 @@ async function reconcileUpdateMaintenance() {
   if (enabled) {
     if (subscriptionService && !schedulerStarted) { subscriptionService.startScheduler(); schedulerStarted = true }
     observationService.start()
+    deviceService.start()
   } else {
     subscriptionService?.stopScheduler()
     schedulerStarted = false
     await observationService.stop()
+    await deviceService.stop()
   }
 }
 
@@ -323,10 +337,12 @@ export function stopApplication() {
       schedulerStarted = false
     }
     const observationStopped = observationService.stop()
+    const devicesStopped = deviceService.stop()
     const finish = async error => {
       if (error) return reject(error)
       try {
         await observationStopped
+        await devicesStopped
         await roxyService?.stop()
         await subscriptionService?.changeQueue
         observationStore.close()

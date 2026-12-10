@@ -77,6 +77,10 @@ test('restores an authenticated HttpOnly cookie session after a server restart a
     assert.equal((await fetch(`${base}/observability`)).status, 401)
     assert.equal((await fetch(`${base}/observability/history`)).status, 401)
     assert.equal((await fetch(`${base}/observability/nodes/test`, { method: 'POST' })).status, 401)
+    assert.equal((await fetch(`${base}/devices`)).status, 401)
+    for (const action of ['connect', 'disconnect', 'verify']) {
+      assert.equal((await fetch(`${base}/devices/${'a'.repeat(24)}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ port: 17900 }) })).status, 401)
+    }
     assert.equal((await fetch(`${base}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:'test-user',password:'wrong'}) })).status, 401)
 
     const browserLogin = await fetch(`${base}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:'test-user',password,remember:false}) })
@@ -95,6 +99,10 @@ test('restores an authenticated HttpOnly cookie session after a server restart a
     assert.ok(cookie?.includes('SameSite=Lax'))
     assert.ok(cookie?.includes('Max-Age=1209600'))
     const sessionCookie = cookie.split(';', 1)[0]
+    const invalidDevice = await fetch(`${base}/devices/not-a-device/connect`, { method: 'POST', headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ port: 17900 }) })
+    assert.equal(invalidDevice.status, 400)
+    const crossOriginDevice = await fetch(`${base}/devices/${'a'.repeat(24)}/connect`, { method: 'POST', headers: { Cookie: sessionCookie, Origin: 'https://untrusted.example', 'Content-Type': 'application/json' }, body: JSON.stringify({ port: 17900 }) })
+    assert.equal(crossOriginDevice.status, 403)
     const observationStatus = await fetch(`${base}/observability/status`, { headers: { Cookie: sessionCookie } })
     assert.equal(observationStatus.status, 200)
     assert.equal((await observationStatus.json()).settings.enabled, false)

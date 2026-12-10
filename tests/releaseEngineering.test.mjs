@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -12,7 +12,8 @@ import { verifyMihomoArchive } from '../scripts/fetch-mihomo.mjs'
 import { smokeEnvironment } from '../scripts/smoke-portable.mjs'
 import { isMissingManifest } from '../scripts/assert-image-unpublished.mjs'
 import { imagePlatforms, verifyPredicates } from '../scripts/verify-image-attestations.mjs'
-import { tarCommand } from '../scripts/archive-tools.mjs'
+import { portableArchiveCommand, tarCommand } from '../scripts/archive-tools.mjs'
+import { extractWindowsZip } from '../server/updates/windowsZip.mjs'
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ppm-release-tests-'))
@@ -40,6 +41,51 @@ test('Windows system tar round-trips an absolute drive-letter ZIP without PATH l
   capture(tar, ['-a', '-cf', archive, '-C', root, 'payload.txt'], { env })
   assert.equal(capture(tar, ['-tf', archive], { env }), 'payload.txt')
   assert.equal(capture(tar, ['-xOf', archive, 'payload.txt'], { env }), 'archive regression')
+})
+
+test('portable ZIP creation preserves its root, hidden files and Chinese paths', { skip: process.platform !== 'win32' }, async t => {
+  const root = await fixture(t), stage = path.join(root, '中文 & portable (test)!'), archive = path.join(root, 'portable.zip')
+  await mkdir(path.join(stage, '.hidden'), { recursive: true })
+  await writeFile(path.join(stage, '.hidden', '配置.txt'), 'portable archive regression')
+  const command = portableArchiveCommand(stage, archive)
+  assert.equal(command.command, 'powershell.exe')
+  capture(command.command, command.args)
+  const output = path.join(root, 'unpacked'); await mkdir(output)
+  await extractWindowsZip(archive, output)
+  assert.equal(await readFile(path.join(output, path.basename(stage), '.hidden', '配置.txt'), 'utf8'), 'portable archive regression')
+  const deepOutput = path.join(root, ...Array(8).fill('long-windows-installation-directory'))
+  await mkdir(deepOutput, { recursive: true })
+  await extractWindowsZip(archive, deepOutput)
+  assert.equal(await readFile(path.join(deepOutput, path.basename(stage), '.hidden', '配置.txt'), 'utf8'), 'portable archive regression')
+  const deepArchive = portableArchiveCommand(path.join(deepOutput, path.basename(stage)), path.join(deepOutput, 'long-path.zip'))
+  capture(deepArchive.command, deepArchive.args)
+})
+
+function emptyZip(entries) {
+  const locals = [], central = []; let offset = 0
+  for (const { name, mode = 0x8000 } of entries) {
+    const filename = Buffer.from(name, 'utf8'), local = Buffer.alloc(30), header = Buffer.alloc(46)
+    local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x800, 6); local.writeUInt16LE(filename.length, 26)
+    header.writeUInt32LE(0x02014b50); header.writeUInt16LE(0x314, 4); header.writeUInt16LE(20, 6); header.writeUInt16LE(0x800, 8)
+    header.writeUInt16LE(filename.length, 28); header.writeUInt32LE((mode * 65536) >>> 0, 38); header.writeUInt32LE(offset, 42)
+    locals.push(local, filename); central.push(header, filename); offset += local.length + filename.length
+  }
+  const directory = Buffer.concat(central), end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10)
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, directory, end])
+}
+
+test('Windows ZIP validation rejects traversal, links, duplicate names and Windows aliases before extraction', { skip: process.platform !== 'win32' }, async t => {
+  const root = await fixture(t)
+  const cases = [[{ name: '../escape.txt' }], [{ name: 'C:/escape.txt' }], [{ name: 'dir/link', mode: 0xa000 }], [{ name: 'dir/file.txt' }, { name: 'dir/FILE.txt' }], [{ name: 'dir/NUL.txt' }], [{ name: 'dir/file.txt.' }]]
+  for (const [index, entries] of cases.entries()) {
+    const archive = path.join(root, `unsafe-${index}.zip`), output = path.join(root, `out-${index}`)
+    await writeFile(archive, emptyZip([{ name: 'first-valid.txt' }, ...entries]))
+    await mkdir(output)
+    await assert.rejects(extractWindowsZip(archive, output))
+    assert.deepEqual(await readdir(output), [], 'validation must finish before any file is written')
+  }
 })
 
 test('validates and exposes only versioned, non-sensitive build metadata', async t => {

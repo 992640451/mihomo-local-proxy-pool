@@ -216,6 +216,16 @@ Browsers, IDEs, downloaders, and crawlers usually accept the same settings: host
 
 Multiple exit IPs usually indicate that rotation is working. Different nodes may share the same public exit, so one unique IP does not always mean round robin failed. Check node health and Mihomo logs as well.
 
+## MuMu / Android without an APK (portable service)
+
+Start MuMu, open **设备接入** (Device access), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
+
+This lightweight mode needs no APK or root. It uses ADB reverse forwarding and the Android system HTTP proxy. Only applications that honor that proxy are covered. Games, native networking libraries, UDP and DNS may bypass it; this is neither full-device tunneling nor a kill switch. Verification sends one plain HTTP request from Android through the proxy to `ipwho.is`; it verifies that path, not every application's traffic.
+
+The service discovers the running MuMu installation and ADB, merges duplicate device aliases, and maintains selected mappings. A clean manager shutdown restores the original setting; starting again reconnects enabled bindings. Manual proxy changes and other tools' mappings are preserved. Session-rotation pools and direct host ADB control from Docker are not supported in this mode.
+
+To move computers, stop the old service and copy the complete portable directory, including `data` and its configuration keys. Start MuMu and the manager on the new host. Host IPs, ADB paths and emulator connection ports are rediscovered. New instances or regenerated device identities require a new selection. The web configuration export does not yet include device bindings; migrate the full portable directory.
+
 ## Choose a strategy
 
 | Strategy | Best for | Behavior |
