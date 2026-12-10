@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import path from 'node:path'
+import os from 'node:os'
+import { AdbClient, parseDevices, reverseTarget, runFile } from '../server/devices/adb.mjs'
+import { DeviceStore } from '../server/devices/store.mjs'
+import { DeviceService } from '../server/devices/service.mjs'
+
+async function fixture(t, { previous = 'null', strategy = 'select', protocol = 'Mixed' } = {}) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ppm-devices-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const store = new DeviceStore(path.join(directory, 'devices.json')); await store.initialize()
+  const device = { id: 'a'.repeat(24), name: 'MuMu', serial: 'emulator-5554', state: 'device', stable: true }
+  let online = true, proxy = previous, target = null, failSetting = false
+  const calls = []
+  const adb = {
+    discover: async () => online ? [device] : [],
+    getProxy: async () => proxy,
+    setProxy: async (_serial, value) => {
+      assert.ok(store.bindings[device.id], 'persist restoration record before device mutation')
+      const persisted = JSON.parse(await readFile(store.filename, 'utf8'))
+      assert.equal(persisted.bindings[device.id].previousProxy, previous)
+      if (failSetting && value !== previous) throw new Error('setting failed')
+      calls.push(['proxy', value]); proxy = value
+    },
+    reverseList: async () => target ? `UsbFfs tcp:27900 ${target}` : '',
+    addReverse: async (serial, port, hostPort) => { calls.push(['add', serial, port, hostPort]); target = `tcp:${hostPort}` },
+    removeReverse: async (serial, port) => { calls.push(['remove', serial, port]); target = null },
+    probe: async (serial, port) => { calls.push(['probe', serial, port]); return 'HTTP/1.0 200 OK\r\r\nContent-Type: application/json\r\r\n\r\r\n{"ip":"192.0.2.1","country_code":"JP"}' },
+  }
+  const service = new DeviceService({ adb, store, loadCatalog: async () => ({ listeners: [{ port: 17900, protocol, strategy, enabled: true }] }), checkPort: async () => {} })
+  return { service, store, device, adb, calls, get proxy() { return proxy }, get target() { return target }, setProxy: value => { proxy = value }, setTarget: value => { target = value }, setOnline: value => { online = value }, failSetting: () => { failSetting = true } }
+}
+
+test('ADB parsing separates ready, unauthorized and offline devices; reverse parser matches exact port', () => {
+  assert.deepEqual(parseDevices('List of devices attached\n127.0.0.1:16384 device product:p model:MuMu_Android\nemulator-5554 unauthorized\nusb-device offline'), [
+    { serial: '127.0.0.1:16384', state: 'device', model: 'MuMu Android' },
+    { serial: 'emulator-5554', state: 'unauthorized', model: 'Android 设备' },
+    { serial: 'usb-device', state: 'offline', model: 'Android 设备' },
+  ])
+  assert.equal(reverseTarget('UsbFfs tcp:27900 tcp:17900\nUsbFfs tcp:27901 tcp:17901', 27900), 'tcp:17900')
+  assert.equal(reverseTarget('UsbFfs tcp:127900 tcp:17900', 27900), null)
+})
+
+test('two ADB aliases for the same boot are merged without exposing Android ID', async () => {
+  const adb = new AdbClient()
+  adb.locate = async () => 'adb'
+  adb.command = async () => 'List of devices attached\n127.0.0.1:16384 device model:MuMu\nemulator-5554 device model:MuMu'
+  adb.shell = async () => 'abcdef12345\n12345678-1234-1234-1234-123456789012\n15'
+  const devices = await adb.discover()
+  assert.equal(devices.length, 1)
+  assert.equal(devices[0].aliases.length, 2)
+  assert.equal(JSON.stringify(devices).includes('abcdef12345'), false)
+})
+
+test('connect saves original proxy, verifies from Android, and disconnect restores only its own changes', async t => {
+  const f = await fixture(t, { previous: '10.0.0.1:8888' })
+  await f.service.connect(f.device.id, 17900)
+  assert.equal(f.proxy, '127.0.0.1:27900')
+  assert.equal(f.target, 'tcp:17900')
+  const result = await f.service.verify(f.device.id)
+  assert.equal(result.ip, '192.0.2.1')
+  assert.deepEqual(f.calls.find(call => call[0] === 'probe'), ['probe', f.device.serial, 27900])
+  assert.equal(JSON.stringify(await f.service.snapshot()).includes('10.0.0.1'), false)
+  await f.service.reconcile()
+  assert.equal((await f.service.snapshot()).bindings[0].verification.ip, result.ip)
+  await f.service.disconnect(f.device.id)
+  assert.equal(f.proxy, '10.0.0.1:8888')
+  assert.equal(f.target, null)
+})
+
+test('reconnect recreates lost mapping and survives manager restart with the original setting intact', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  f.setTarget(null)
+  await f.service.reconcile()
+  assert.equal(f.target, 'tcp:17900')
+  await f.service.stop()
+  assert.equal(f.proxy, 'null')
+  assert.equal(f.store.bindings[f.device.id].enabled, true)
+  const reloaded = new DeviceStore(f.store.filename); await reloaded.initialize()
+  f.service.store = reloaded; f.service.stopping = false
+  await f.service.reconcile()
+  assert.equal(f.proxy, '127.0.0.1:27900')
+  await f.service.disconnect(f.device.id)
+  assert.equal(f.proxy, 'null')
+})
+
+test('manual proxy changes are preserved and auto-reconnect reports a conflict', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  f.setProxy('10.1.1.1:1234')
+  await f.service.reconcile()
+  assert.equal(f.proxy, '10.1.1.1:1234')
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'error')
+  await f.service.disconnect(f.device.id)
+  assert.equal(f.proxy, '10.1.1.1:1234')
+})
+
+test('failed connect rolls back its mapping and preserves the restoration record', async t => {
+  const f = await fixture(t); f.failSetting()
+  await assert.rejects(f.service.connect(f.device.id, 17900), /setting failed/)
+  assert.equal(f.proxy, 'null'); assert.equal(f.target, null)
+  assert.equal(f.store.bindings[f.device.id].enabled, false)
+})
+
+test('a failed initial state write cannot leave an auto-connect intent in memory', async t => {
+  const f = await fixture(t)
+  f.store.save = async () => { throw new Error('disk full') }
+  await assert.rejects(f.service.connect(f.device.id, 17900), /disk full/)
+  assert.equal(f.store.bindings[f.device.id], undefined)
+  await f.service.reconcile()
+  assert.equal(f.calls.length, 0)
+})
+
+test('disconnect while offline persists cleanup until the device returns', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  f.setOnline(false)
+  assert.equal((await f.service.disconnect(f.device.id)).pending, true)
+  assert.equal(f.store.bindings[f.device.id].enabled, false)
+  f.setOnline(true)
+  await f.service.reconcile()
+  assert.equal(f.proxy, 'null'); assert.equal(f.target, null)
+  assert.equal(f.store.bindings[f.device.id].phase, 'disconnected')
+})
+
+test('a foreign reverse mapping is never replaced or removed', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  f.setTarget('tcp:18000')
+  await f.service.reconcile()
+  assert.equal(f.target, 'tcp:18000')
+  await f.service.disconnect(f.device.id)
+  assert.equal(f.target, 'tcp:18000')
+  assert.equal(f.proxy, 'null')
+})
+
+test('SOCKS-only and session-round-robin pools are rejected before device changes', async t => {
+  for (const options of [{ protocol: 'SOCKS5' }, { strategy: 'session-round-robin' }]) {
+    const f = await fixture(t, options)
+    await assert.rejects(f.service.connect(f.device.id, 17900), { code: options.protocol ? 'DEVICE_POOL_UNSUPPORTED' : 'DEVICE_SESSION_UNSUPPORTED' })
+    assert.equal(f.calls.length, 0)
+  }
+})
+
+test('ADB restores quoted proxy strings as data, and deletes an originally absent setting', async () => {
+  const adb = new AdbClient(); const calls = []
+  adb.command = async args => { calls.push(args); return '' }
+  await adb.setProxy('device', "server'$(echo secret):8888")
+  assert.equal(calls[0][4], "settings put global http_proxy 'server'\\''$(echo secret):8888'")
+  await adb.setProxy('device', 'null')
+  assert.equal(calls[1][4], 'settings delete global http_proxy')
+})
+
+test('device probe keeps stdin open until the network command replies', async () => {
+  const output = await runFile(process.execPath, ['-e', "process.stdin.once('data', data => { if (!data.toString().endsWith('\\r\\n\\r\\n')) process.exit(2); setTimeout(() => { process.stdout.write('HTTP/1.0 200 OK'); process.exit(0) }, 20) })"], 2000, 'GET / HTTP/1.0\r\n\r\n')
+  assert.equal(output, 'HTTP/1.0 200 OK')
+})

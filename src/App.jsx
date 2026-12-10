@@ -11,6 +11,7 @@ import { ProxySessionControl } from "./components/ProxySessionControl.jsx";
 import { RoxyPortBinding } from "./components/RoxyPortBinding.jsx";
 import { NodesPage } from "./pages/NodesPage.jsx";
 import { ObservabilityPage } from "./pages/ObservabilityPage.jsx";
+import { DevicesPage } from "./pages/DevicesPage.jsx";
 import {
   PORT_STRATEGIES,
   dedupePortsByPort,
@@ -28,6 +29,7 @@ import {
 const NAV_ITEMS = [
   ["overview", "总览", "grid"],
   ["ports", "代理端口", "server"],
+  ["devices", "设备接入", "device"],
   ["nodes", "节点", "nodes"],
   ["observability", "可观测性", "activity"],
   ["subscriptions", "订阅", "file"],
@@ -1716,7 +1718,10 @@ export default function App() {
     { loading, catalog, runtime, error, refresh } = useCatalog(
       authenticated === true,
     ),
-    [active, setActive] = useState("overview"),
+    [active, setActive] = useState(() => {
+      const page = new URLSearchParams(window.location.search).get("page");
+      return NAV_ITEMS.some(([id]) => id === page) ? page : "overview";
+    }),
     [ports, setPorts] = useState([]),
     [initialized, setInitialized] = useState(false),
     [logs, setLogs] = useState([]),
@@ -1851,6 +1856,7 @@ export default function App() {
     ),
     nodes: <NodesPage catalog={catalog} />,
     observability: <ObservabilityPage />,
+    devices: <DevicesPage />,
     subscriptions: <SubscriptionsPage catalog={catalog} refresh={refresh} />,
     logs: <LogsPage />,
     settings: (

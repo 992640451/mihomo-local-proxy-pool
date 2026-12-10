@@ -45,6 +45,16 @@ npm run release:validate -- --tag v1.3.0
 
 The final `update-manifest.json` is published with the archives, metadata and checksums. Existing installations must complete the initial enrollment described in the upgrade guide. Web updates accept only higher stable versions with manifests signed by a built-in trusted key.
 
+## Portable upgrade acceptance
+
+Before declaring `current-tested`, run the old trusted archive and a local candidate in an isolated installation:
+
+```text
+node scripts/smoke-portable-upgrade.mjs --from-archive <old-archive> --to-archive <candidate-archive> --directory .local/portable-upgrade-smoke
+```
+
+This uses the updater shipped by the old version and real service processes. It checks successful upgrade, rollback after installation and verification failures, and preservation of sessions, API tokens, encrypted subscriptions, keys, pools and device records. It uses synthetic data and a temporary signing key; downloading the unpublished candidate is replaced by a local archive with SHA-256 validation. Results are saved as `evidence.json`. This does not replace production signing, download checks or acceptance on other platforms. Keep the generated synthetic credentials in an ignored directory.
+
 ## Triggers and permissions
 
 - Pushing a `v*` tag automatically starts Release. Tags must use `vX.Y.Z` or `vX.Y.Z-beta.1` syntax and agree with the package, lockfile, Compose and both changelogs. After all checks pass, the workflow pushes GHCR and publishes Release without requiring Run workflow.

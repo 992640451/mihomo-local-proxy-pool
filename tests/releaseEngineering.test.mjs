@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -12,7 +12,7 @@ import { verifyMihomoArchive } from '../scripts/fetch-mihomo.mjs'
 import { smokeEnvironment } from '../scripts/smoke-portable.mjs'
 import { isMissingManifest } from '../scripts/assert-image-unpublished.mjs'
 import { imagePlatforms, verifyPredicates } from '../scripts/verify-image-attestations.mjs'
-import { tarCommand } from '../scripts/archive-tools.mjs'
+import { portableArchiveCommand, tarCommand } from '../scripts/archive-tools.mjs'
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ppm-release-tests-'))
@@ -40,6 +40,18 @@ test('Windows system tar round-trips an absolute drive-letter ZIP without PATH l
   capture(tar, ['-a', '-cf', archive, '-C', root, 'payload.txt'], { env })
   assert.equal(capture(tar, ['-tf', archive], { env }), 'payload.txt')
   assert.equal(capture(tar, ['-xOf', archive, 'payload.txt'], { env }), 'archive regression')
+})
+
+test('portable ZIP creation preserves its root, hidden files and Chinese paths', { skip: process.platform !== 'win32' }, async t => {
+  const root = await fixture(t), stage = path.join(root, '中文 & portable (test)!'), archive = path.join(root, 'portable.zip')
+  await mkdir(path.join(stage, '.hidden'), { recursive: true })
+  await writeFile(path.join(stage, '.hidden', '配置.txt'), 'portable archive regression')
+  const command = portableArchiveCommand(stage, archive)
+  assert.equal(command.command, 'powershell.exe')
+  capture(command.command, command.args)
+  const output = path.join(root, 'unpacked'); await mkdir(output)
+  capture(tarCommand(), ['-xf', archive, '-C', output])
+  assert.equal(await readFile(path.join(output, path.basename(stage), '.hidden', '配置.txt'), 'utf8'), 'portable archive regression')
 })
 
 test('validates and exposes only versioned, non-sensitive build metadata', async t => {

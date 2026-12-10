@@ -1,4 +1,13 @@
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export function portableArchiveCommand(stage, archive, platform = process.platform) {
+  if (platform === 'win32') return {
+    command: 'powershell.exe',
+    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('./create-windows-archive.ps1', import.meta.url)), '-Source', stage, '-Destination', archive],
+  }
+  return { command: 'tar', args: ['-czf', archive, '-C', path.dirname(stage), path.basename(stage)] }
+}
 
 // Git Bash can put GNU tar ahead of Windows bsdtar on PATH. GNU tar treats
 // drive letters as remote hosts and cannot create the ZIP archives we ship.

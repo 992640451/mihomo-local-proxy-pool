@@ -1,5 +1,6 @@
 export function Icon({ name, size = 18 }) {
   const paths = {
+    device: (<><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 18h4M10 5h4" /></>),
     grid: (
       <>
         <rect x="3" y="3" width="6" height="6" rx="1" />
