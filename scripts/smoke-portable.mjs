@@ -10,6 +10,7 @@ import { capture } from './build-metadata.mjs'
 import { argument } from './release-utils.mjs'
 import { tarCommand } from './archive-tools.mjs'
 import { smokeWindowsLaunchers } from './smoke-windows-launchers.mjs'
+import { extractWindowsZip } from '../server/updates/windowsZip.mjs'
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -32,10 +33,13 @@ export async function smokePortable(archiveFile, { expectedVersion, expectedRevi
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'ppm-release-smoke-'))
   let child, exited, env, node, entry, root
   try {
-    const tar = tarCommand()
-    const entries = capture(tar, ['-tf', path.resolve(archiveFile)]).split(/\r?\n/)
-    if (entries.some(name => /^[\\/]|^[A-Za-z]:|(^|[\\/])\.\.([\\/]|$)/.test(name))) throw new Error('不安全的归档路径')
-    capture(tar, ['-xf', path.resolve(archiveFile), '-C', temporary])
+    if (process.platform === 'win32') await extractWindowsZip(archiveFile, temporary)
+    else {
+      const tar = tarCommand()
+      const entries = capture(tar, ['-tf', path.resolve(archiveFile)]).split(/\r?\n/)
+      if (entries.some(name => /^[\\/]|^[A-Za-z]:|(^|[\\/])\.\.([\\/]|$)/.test(name))) throw new Error('不安全的归档路径')
+      capture(tar, ['-xf', path.resolve(archiveFile), '-C', temporary])
+    }
     const folders = await readdir(temporary, { withFileTypes: true })
     assert.equal(folders.length, 1, '便携包应只包含一个顶层目录')
     root = path.join(temporary, folders[0].name)

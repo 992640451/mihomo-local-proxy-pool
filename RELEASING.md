@@ -45,6 +45,16 @@ npm run release:validate -- --tag v1.3.0
 
 最终 `update-manifest.json` 与归档、元数据和校验和一并发布。原有版本需按升级指南完成首次接入；网页更新只接受更高的正式版本及内置信任公钥签名的清单。
 
+## 便携升级验收
+
+声明 `current-tested` 前，可对可信旧版本归档与本地候选归档执行独立便携升级验收：
+
+```text
+node scripts/smoke-portable-upgrade.mjs --from-archive <旧版归档> --to-archive <候选归档> --directory .local/portable-upgrade-smoke
+```
+
+该检查运行旧版自带的更新引擎和实际服务进程，验证正常升级、安装失败与新版验证失败后的回滚，以及会话、令牌、订阅解密、密钥、端口池和设备记录保留。使用独立测试数据与临时签名密钥；未发布候选包由本地归档替代下载并核对 SHA-256。结果写入指定目录的 `evidence.json`。它不替代正式签名、下载或其他平台的发布验收；目录包含合成测试凭据，保持在忽略目录内。
+
 ## 触发与权限
 
 - 推送 `v*` 标签自动触发 Release。标签必须符合 `vX.Y.Z` 或 `vX.Y.Z-beta.1` 格式，并与包、锁文件、Compose 和双语变更记录一致；全部验证通过后自动推送 GHCR 并公开 Release，无需再点击 Run workflow。
