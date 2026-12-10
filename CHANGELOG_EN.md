@@ -6,6 +6,14 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-10
+
+### Changes (commit-derived draft; review and translate as needed)
+
+- 构建：升级 Docker CLI 至 29.10.1 并补充更新器镜像验证 (403607b)
+- 依赖：升级 Express 至 5.3.0 并保留安全修复 (0d2c699)
+- 构建：升级 Node 容器基础镜像至 26.14.0 (441b871)
+
 ## [1.4.0] - 2026-12-10
 
 ### Added
