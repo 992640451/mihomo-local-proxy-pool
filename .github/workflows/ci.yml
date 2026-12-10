@@ -49,6 +49,11 @@ jobs:
       - run: docker compose --env-file .env.example config
       - run: docker build -t proxy-port-manager:ci .
       - run: node scripts/smoke-container.mjs --image proxy-port-manager:ci --version "$(node -p 'require("./package.json").version')"
+      - name: Verify updater container and bundled Docker CLI
+        run: |
+          docker build -f Dockerfile.updater -t proxy-port-manager-updater:ci .
+          docker run --rm --entrypoint docker proxy-port-manager-updater:ci --version
+          docker run --rm --entrypoint docker proxy-port-manager-updater:ci compose version
 
   portable-smoke:
     strategy:
