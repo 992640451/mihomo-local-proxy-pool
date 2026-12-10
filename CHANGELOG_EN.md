@@ -8,11 +8,15 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [1.4.1] - 2026-12-10
 
-### Changes (commit-derived draft; review and translate as needed)
+### Maintenance
 
-- 构建：升级 Docker CLI 至 29.10.1 并补充更新器镜像验证 (403607b)
-- 依赖：升级 Express 至 5.3.0 并保留安全修复 (0d2c699)
-- 构建：升级 Node 容器基础镜像至 26.14.0 (441b871)
+- Update Express to 5.3.0 while preserving existing dependency security fixes.
+- Update container Node.js base images to 26.14.0 and the updater's Docker CLI to 29.10.1.
+
+### Verification and upgrades
+
+- Add updater image builds and Docker / Compose executable checks.
+- Verify direct portable upgrades from v1.4.0 to v1.4.1, with automatic rollback and data preservation after installation or new-version verification failures.
 
 ## [1.4.0] - 2026-12-10
 
