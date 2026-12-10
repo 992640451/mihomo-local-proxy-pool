@@ -6,6 +6,18 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-10
+
+### Maintenance
+
+- Update Express to 5.3.0 while preserving existing dependency security fixes.
+- Update container Node.js base images to 26.14.0 and the updater's Docker CLI to 29.10.1.
+
+### Verification and upgrades
+
+- Add updater image builds and Docker / Compose executable checks.
+- Verify direct portable upgrades from v1.4.0 to v1.4.1, with automatic rollback and data preservation after installation or new-version verification failures.
+
 ## [1.4.0] - 2026-12-10
 
 ### Added
