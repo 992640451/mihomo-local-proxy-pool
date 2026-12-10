@@ -20,6 +20,8 @@ Keep using the original installation's launchers after web updates. New applicat
 
 Custom databases or key files outside the registered data directory, and overlapping data paths, require a manual upgrade or a supported layout before enrollment.
 
+Older Windows updaters extract with the system `tar.exe`. Some Windows builds have a regression reading Unicode ZIP filenames; extraction can fail before service shutdown, leaving the old service running. In that case, use the full backup and manual migration procedure above. Newly installed updaters validate and extract ZIPs with .NET; an already enrolled independent updater is not replaced during an application update.
+
 ## Docker enrollment
 
 Update the source and run `npm run docker:update`. With both original services healthy, run this from the existing deployment directory:

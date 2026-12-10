@@ -6,6 +6,22 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
+### Added
+
+- Add lightweight MuMu / Android proxy access without an APK: discover ADB and devices, merge duplicate aliases for one instance, connect to an HTTP / Mixed pool in one click, and verify the exit from Android.
+- Maintain selected ADB reverse tunnels automatically, restore the previous proxy on disconnect, defer offline cleanup, and rediscover devices after moving the portable directory. Preserve manually changed proxies and other tools' mappings.
+
+### Scope
+
+- Lightweight access covers applications that honor the Android HTTP / HTTPS system proxy. It does not guarantee coverage for games, UDP, DNS, or all device traffic, and does not provide a kill switch. Session-rotation pools and direct host ADB control from containers are not supported.
+
+### Fixed
+
+- Refresh compatible server dependencies to resolve reported dependency vulnerabilities.
+- Create, validate and extract Windows portable ZIPs with the system .NET ZIP implementation to avoid runner tar crashes and Unicode filename failures, with checks for unsafe paths, links and duplicate names.
+
 ## [1.3.1] - 2026-09-08
 
 ### Added

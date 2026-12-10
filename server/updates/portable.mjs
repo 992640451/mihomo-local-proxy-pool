@@ -6,6 +6,7 @@ import path from 'node:path'
 import { inside, readJson, writeJson, hashFile, checkSpace, inventory } from './files.mjs'
 import { platformTarget, releaseUrl } from './manifest.mjs'
 import { run, verifyRunning } from './process.mjs'
+import { extractWindowsZip } from './windowsZip.mjs'
 
 export function checkArchiveNames(names, verbose) {
   if (names.length > 100000) throw new Error('更新包文件过多')
@@ -53,13 +54,15 @@ export class PortableAdapter {
     await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(archive, { mode: 0o600 }))
     if (received !== asset.bytes || await hashFile(archive) !== asset.sha256) throw new Error('更新包校验失败')
     await report({ progress: 100, message: '下载完成，正在检查并解压更新包' })
-    const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
-    const names = (await run(tar, ['-tf', archive])).split(/\r?\n/).filter(Boolean)
-    const verbose = (await run(tar, ['-tvf', archive])).split(/\r?\n/).filter(Boolean)
-    checkArchiveNames(names, verbose)
     const unpack = path.join(stage, 'unpacked')
     await mkdir(unpack, { recursive: true })
-    await run(tar, ['-xf', archive, '-C', unpack], { timeout: 15 * 60 * 1000 })
+    if (process.platform === 'win32') await extractWindowsZip(archive, unpack)
+    else {
+      const names = (await run('tar', ['-tf', archive])).split(/\r?\n/).filter(Boolean)
+      const verbose = (await run('tar', ['-tvf', archive])).split(/\r?\n/).filter(Boolean)
+      checkArchiveNames(names, verbose)
+      await run('tar', ['-xf', archive, '-C', unpack], { timeout: 15 * 60 * 1000 })
+    }
     const entries = await readdir(unpack)
     if (entries.length !== 1) throw new Error('更新包目录结构无效')
     const extracted = inside(unpack, path.join(unpack, entries[0]))
