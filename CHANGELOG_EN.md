@@ -18,7 +18,7 @@ Public versions follow semantic versioning. This file records user-facing behavi
 ### Fixed
 
 - Refresh compatible server dependencies to resolve reported dependency vulnerabilities.
-- Create Windows portable ZIPs with the system .NET ZIP implementation to avoid runner tar crashes, with coverage for Chinese paths and hidden files.
+- Create, validate and extract Windows portable ZIPs with the system .NET ZIP implementation to avoid runner tar crashes and Unicode filename failures, with checks for unsafe paths, links and duplicate names.
 
 ## [1.3.1] - 2026-09-08
 

@@ -11,6 +11,7 @@ import { run } from '../server/updates/process.mjs'
 import { hashFile, readJson, writeJson } from '../server/updates/files.mjs'
 import { verifyManifest, platformTarget, UPDATE_REPOSITORY } from '../server/updates/manifest.mjs'
 import { generateKeyPairSync, sign } from 'node:crypto'
+import { extractWindowsZip } from '../server/updates/windowsZip.mjs'
 
 async function freePort() {
   const server = net.createServer().listen(0, '127.0.0.1')
@@ -22,8 +23,8 @@ async function freePort() {
 
 async function unpack(archive, destination) {
   await mkdir(destination, { recursive: true })
-  const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar'
-  await run(tar, ['-xf', archive, '-C', destination], { timeout: 120000 })
+  if (process.platform === 'win32') await extractWindowsZip(archive, destination)
+  else await run('tar', ['-xf', archive, '-C', destination], { timeout: 120000 })
   const entries = await readdir(destination, { withFileTypes: true })
   assert.equal(entries.length, 1, 'archive must contain one root')
   assert.ok(entries[0].isDirectory())
