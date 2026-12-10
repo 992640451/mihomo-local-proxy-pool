@@ -6,6 +6,8 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
 ### Added
 
 - Add lightweight MuMu / Android proxy access without an APK: discover ADB and devices, merge duplicate aliases for one instance, connect to an HTTP / Mixed pool in one click, and verify the exit from Android.
