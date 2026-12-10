@@ -22,7 +22,9 @@ test('persists paginated audit events while redacting messages and metadata', as
   assert.equal(first.hasMore, true)
   const second = store.list({ before: first.nextBefore, limit: 10, outcome: 'failure' })
   assert.equal(second.events.length, 1)
-  assert.doesNotMatch(JSON.stringify(second.events[0]), /hunter2|abcd|\/private/)
+  const { message, metadata } = second.events[0]
+  // UUIDs can randomly contain "abcd"; inspect the fields that carry secrets.
+  assert.doesNotMatch(JSON.stringify({ message, metadata }), /hunter2|abcd|\/private/)
   assert.equal(second.events[0].metadata.password, '<redacted>')
   assert.equal(store.health().eventCount, 2)
 })

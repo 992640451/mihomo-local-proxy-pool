@@ -21,9 +21,10 @@ async function freePort() {
   return port
 }
 
-async function unpack(archive, destination) {
+async function unpack(archive, destination, historical = false) {
   await mkdir(destination, { recursive: true })
-  if (process.platform === 'win32') await extractWindowsZip(archive, destination)
+  if (process.platform === 'win32' && !historical) await extractWindowsZip(archive, destination)
+  else if (process.platform === 'win32') await run(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', destination], { timeout: 120000 })
   else await run('tar', ['-xf', archive, '-C', destination], { timeout: 120000 })
   const entries = await readdir(destination, { withFileTypes: true })
   assert.equal(entries.length, 1, 'archive must contain one root')
@@ -44,7 +45,9 @@ export async function smokePortableUpgrade({ fromArchive, toArchive, directory }
   try {
     for (const failure of [null, 'install', 'verify']) {
       const caseRoot = path.join(suite, failure || 'success')
-      const root = await unpack(fromArchive, path.join(caseRoot, 'old'))
+      // Historical bsdtar ZIPs may use a legacy filename encoding that .NET
+      // cannot read. Extract the source bundle with its original system tool.
+      const root = await unpack(fromArchive, path.join(caseRoot, 'old'), true)
       const node = path.join(root, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node')
       const entry = path.join(root, 'app', 'scripts', 'launcher.mjs')
       const fromPackage = await readJson(path.join(root, 'app', 'package.json'))
