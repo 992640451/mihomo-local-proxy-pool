@@ -3,6 +3,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Destination
 )
 $ErrorActionPreference = 'Stop'
+[System.AppContext]::SetSwitch('Switch.System.IO.UseLegacyPathHandling', $false)
+[System.AppContext]::SetSwitch('Switch.System.IO.BlockLongPaths', $false)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $destinationRoot = [System.IO.Path]::GetFullPath($Destination).TrimEnd('\') + '\'
 $zip = [System.IO.Compression.ZipFile]::OpenRead($Archive)

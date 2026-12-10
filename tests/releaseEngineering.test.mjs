@@ -53,6 +53,12 @@ test('portable ZIP creation preserves its root, hidden files and Chinese paths',
   const output = path.join(root, 'unpacked'); await mkdir(output)
   await extractWindowsZip(archive, output)
   assert.equal(await readFile(path.join(output, path.basename(stage), '.hidden', '配置.txt'), 'utf8'), 'portable archive regression')
+  const deepOutput = path.join(root, ...Array(8).fill('long-windows-installation-directory'))
+  await mkdir(deepOutput, { recursive: true })
+  await extractWindowsZip(archive, deepOutput)
+  assert.equal(await readFile(path.join(deepOutput, path.basename(stage), '.hidden', '配置.txt'), 'utf8'), 'portable archive regression')
+  const deepArchive = portableArchiveCommand(path.join(deepOutput, path.basename(stage)), path.join(deepOutput, 'long-path.zip'))
+  capture(deepArchive.command, deepArchive.args)
 })
 
 function emptyZip(entries) {
