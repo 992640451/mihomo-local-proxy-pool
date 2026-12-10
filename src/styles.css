@@ -29,6 +29,20 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .icon { display: block; flex: none; }
 .mono, .code, .latency, .metric-body strong, .version { font-family: 'IBM Plex Mono', monospace; }
 .muted { color: #b2bac1; }
+.device-scope { padding: 20px 24px; border-left: 3px solid var(--amber); }
+.device-scope strong { color: var(--amber-bright); }
+.device-scope p, .device-footnote { color: #b2bac1; font-size: 13px; line-height: 1.8; margin: 8px 0 0; max-width: 1000px; }
+.device-setup { padding: 24px; display: grid; gap: 20px; }
+.device-setup h2 { margin: 0; font-size: 18px; }
+.device-setup p { margin: 8px 0 0; line-height: 1.7; font-size: 13px; }
+.device-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.device-fields label { display: grid; gap: 10px; color: #b2bac1; font-size: 13px; }
+.device-fields select { min-width: 0; width: 100%; padding: 12px; color: #eef2f5; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; }
+.device-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; }
+.device-bindings { display: grid; gap: 12px; }
+.device-bindings article { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.device-footnote { margin: 0; }
+@media (max-width: 700px) { .device-fields { grid-template-columns: 1fr; } }
 
 .app-shell { min-height: 100vh; display: grid; grid-template: 58px 1fr / 178px minmax(820px, 1fr); transition: grid-template-columns .25s ease; }
 .app-shell.drawer-open { grid-template-columns: 178px minmax(760px, 1fr) 330px; }

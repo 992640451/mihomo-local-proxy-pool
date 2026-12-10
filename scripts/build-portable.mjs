@@ -3,7 +3,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fetchMihomo } from './fetch-mihomo.mjs'
-import { tarCommand } from './archive-tools.mjs'
+import { portableArchiveCommand } from './archive-tools.mjs'
 import { copyDocumentation } from './documentation-files.mjs'
 import { copyPortableLaunchers } from './portable-launchers.mjs'
 import { buildMetadata, capture, executableComponent, extendSbom, writeJson } from './build-metadata.mjs'
@@ -105,8 +105,8 @@ async function main() {
   await writeJson(`${archive}.build.json`, metadata)
   await cp(path.join(stage, 'sbom.cdx.json'), `${archive}.cdx.json`)
   await rm(path.join(stage, 'app', 'node_modules', '.bin'), { recursive: true, force: true })
-  if (process.platform === 'win32') run(tarCommand(), ['-a', '-cf', archive, '-C', outputRoot, name])
-  else run(tarCommand(), ['-czf', archive, '-C', outputRoot, name])
+  const archiveCommand = portableArchiveCommand(stage, archive)
+  run(archiveCommand.command, archiveCommand.args)
   console.log(`便携包已生成：${archive}`)
 }
 
