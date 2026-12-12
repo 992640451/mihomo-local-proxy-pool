@@ -6,6 +6,23 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-12
+
+### Port management and interface
+
+- Index nodes once per port list and reuse matched nodes when filtering. Uptime and check timestamps now update without recalculating the entire port list every second.
+- Cancel a pending catalog request on refresh so stale results cannot overwrite new configuration. Signing out clears the workspace.
+
+### Service reliability
+
+- Concurrent starts share a single service instance. Failed startup releases open databases, and the service can restart in the same process after shutdown.
+- Serialize maintenance transitions so subscription refresh, observability and device monitoring finish stopping before they resume.
+
+### Upgrading
+
+- Direct web updates support v1.4.1 as the source version. For older installations, follow the upgrade guide to update to v1.4.1 first.
+- The database schema, API v1 and deployment methods are unchanged.
+
 ## [1.4.1] - 2026-12-10
 
 ### Maintenance
