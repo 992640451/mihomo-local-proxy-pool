@@ -1,3 +1,4 @@
+import { useNow } from './Clock.jsx';
 import { useEffect, useState } from 'react';
 import { API_SCOPES } from '../../shared/apiScopes.js';
 import { apiErrorMessage, apiFetch } from '../api.js';
@@ -5,6 +6,7 @@ import { apiErrorMessage, apiFetch } from '../api.js';
 const date = value => value ? new Date(value).toLocaleString() : '尚未使用';
 
 export function ApiTokenPanel() {
+  const now = useNow();
   const [tokens, setTokens] = useState([]), [name, setName] = useState(''), [days, setDays] = useState(90),
     [scopes, setScopes] = useState(['read']), [secret, setSecret] = useState(''), [busy, setBusy] = useState(false),
     [error, setError] = useState(''), [message, setMessage] = useState(''), [pendingRevoke, setPendingRevoke] = useState(null),
@@ -45,7 +47,7 @@ export function ApiTokenPanel() {
       <button className="button primary" disabled={busy || !!secret || !name.trim()} type="submit">{busy ? '处理中…' : '创建令牌'}</button>
     </form>}
     <div className="automation-token-list">{tokens.length === 0 && <p>暂无 API 令牌。</p>}{tokens.map(token => {
-      const inactive = !!token.revokedAt || token.expiresAt <= Date.now();
+      const inactive = !!token.revokedAt || token.expiresAt <= now;
       return <article className="automation-token" key={token.id}><div><strong>{token.name}</strong><small>{token.scopes.join(' · ')}</small><small>最近使用：{date(token.lastUsedAt)} · 到期：{date(token.expiresAt)}</small><small>{token.revokedAt ? '已撤销' : inactive ? '已过期' : '有效'}</small></div><button className="button danger" disabled={busy || inactive} onClick={() => setPendingRevoke(token.id)}>撤销</button>
         {pendingRevoke === token.id && <div className="automation-revoke" role="alert"><p>撤销后，新请求将失去访问权限；在途操作不会取消。确认撤销“{token.name}”？</p><div className="page-actions"><button className="button ghost" disabled={busy} onClick={() => setPendingRevoke(null)}>取消</button><button className="button danger" disabled={busy} onClick={() => revoke(token)}>确认撤销</button></div></div>}
       </article>;

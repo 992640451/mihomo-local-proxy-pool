@@ -4,11 +4,11 @@ import { useObservability, observationRequest } from '../hooks/useObservability.
 import { ObservationHistory, ObservationJob, FailureTrend, observationTime } from '../components/ObservationHistory.jsx';
 
 export function ObservabilityPage() {
-  const { data, error, refresh } = useObservability();
+  const { data, error, refresh, coolingDown } = useObservability();
   const [draft, setDraft] = useState(null), [target, setTarget] = useState(''), [actionError, setActionError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => { if (data && !draft) setDraft(data.settings); }, [data, draft]);
   const port = data?.ports.find(item => String(item.port) === target);
-  const locked = busy || !data?.supported || data?.running || Date.now() < data?.nextAllowedAt;
+  const locked = busy || !data?.supported || data?.running || coolingDown;
   const update = (key, value) => setDraft(current => ({ ...current, [key]: value }));
   return <div className="page-stack observation-page">
     <PageHead eyebrow="OBSERVABILITY" title="可观测性" description="区分监听可连接与真实代理出口可用。数据持久化在本机；后台检测默认关闭，启用后会产生真实外部请求。" />

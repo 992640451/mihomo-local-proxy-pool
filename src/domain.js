@@ -39,8 +39,16 @@ export function restorePortState(nodes, listeners = [], saved = []) {
 }
 
 export function enrichPort(port, nodes = []) {
-  const normalized = normalizePort(port)
+  return enrichPorts([port], nodes)[0]
+}
+
+export function enrichPorts(ports, nodes = []) {
   const byId = new Map(nodes.map(node => [node.id, node]))
+  return ports.map(port => enrichWithIndex(port, byId))
+}
+
+function enrichWithIndex(port, byId) {
+  const normalized = normalizePort(port)
   const selectedNodes = normalized.nodeIds.map(id => byId.get(id)).filter(Boolean)
   const unavailableNodeIds = normalized.isGlobal ? [] : normalized.nodeIds.filter(id => !byId.has(id))
   const nodeWarning = unavailableNodeIds.length
@@ -56,9 +64,18 @@ export function nextAvailablePort(ports, start = 17900, end = 17999) {
 }
 
 export function filterPorts(ports, filters, nodes = []) {
+  const enriched = enrichPorts(ports, nodes)
+  const matches = portMatcher(filters)
+  return ports.filter((_, index) => matches(enriched[index]))
+}
+
+export function filterEnrichedPorts(ports, filters) {
+  return ports.filter(portMatcher(filters))
+}
+
+function portMatcher(filters) {
   const query = filters.query.trim().toLowerCase()
-  return ports.filter(rawPort => {
-    const port = enrichPort(rawPort, nodes)
+  return port => {
     const selectedNodes = port.nodes
     if (port.isGlobal && filters.provider !== '全部订阅') return false
     if (port.isGlobal && filters.country !== '全部国家') return false
@@ -67,9 +84,10 @@ export function filterPorts(ports, filters, nodes = []) {
     if (filters.status === '在线' && !port.enabled) return false
     if (filters.status === '已停用' && port.enabled) return false
     if (filters.status === '节点异常' && !port.nodeWarning) return false
+    if (!query) return true
     const haystack = [port.port, port.protocol, port.routeName, port.listenerName, port.nodeWarning, port.isGlobal ? '系统配置 动态路由 全局监听' : '', PORT_STRATEGIES[port.strategy]?.label, ...selectedNodes.flatMap(node => [node.provider, node.country, node.name, node.code])]
-    return !query || haystack.join(' ').toLowerCase().includes(query)
-  })
+    return haystack.join(' ').toLowerCase().includes(query)
+  }
 }
 
 export function validatePortDraft(draft, ports, editingId = null) {

@@ -43,6 +43,7 @@ const subscriptionMigrations = [
 export class SubscriptionStore {
   constructor({ filename = ':memory:', masterKey }) {
     this.filename = filename
+    this.box = new SecretBox(masterKey)
     const migrated = openMigratedDatabase({
       filename,
       name: '订阅',
@@ -52,7 +53,6 @@ export class SubscriptionStore {
     this.db = migrated.db
     this.migrationBackupFile = migrated.backupFile
     this.schemaVersion = migrated.version
-    this.box = new SecretBox(masterKey)
   }
 
   insertSubscription({ id = randomUUID(), name, sourceType, url = null, enabled = true, priority = 0, refreshIntervalSeconds = 3600 }) {

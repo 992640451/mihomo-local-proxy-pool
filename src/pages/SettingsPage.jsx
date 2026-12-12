@@ -1,3 +1,4 @@
+import { ProcessUptime } from "../components/Clock.jsx";
 import { useEffect, useState } from "react";
 import { RECOVERY_MAX_FILE_BYTES } from "../../shared/recoveryLimits.js";
 import { apiErrorMessage, apiFetch } from "../api.js";
@@ -142,7 +143,7 @@ function SystemDiagnosticsSettings({ runtime, diagnostics, diagnosticBusy, runDi
       <div className="system-summary-grid">
         <div><span>应用版本</span><strong>v{runtime.appVersion || "unknown"}</strong></div>
         <div><span>Mihomo 核心</span><strong>{runtime.core?.version || "不可用"}</strong></div>
-        <div><span>服务运行</span><strong>{formatDuration(runtime.processUptimeSeconds)}</strong></div>
+        <div><span>服务运行</span><strong><ProcessUptime runtime={runtime} /></strong></div>
       </div>
     </section>
     <section className="data-card reliability-card settings-detail-card">
@@ -159,7 +160,7 @@ function SystemDiagnosticsSettings({ runtime, diagnostics, diagnosticBusy, runDi
         <div><dt>Node.js</dt><dd>{runtime.buildInfo?.nodeVersion || "unknown"}</dd></div>
         <div><dt>Mihomo</dt><dd>{runtime.core?.version || "不可用"}</dd></div>
         <div><dt>主机</dt><dd>{runtime.hostname}</dd></div><div><dt>平台</dt><dd>{runtime.platform}</dd></div>
-        <div><dt>服务进程运行时长</dt><dd>{formatDuration(runtime.processUptimeSeconds)}</dd></div><div><dt>系统运行时长</dt><dd>{formatDuration(runtime.systemUptimeSeconds)}</dd></div>
+        <div><dt>服务进程运行时长</dt><dd><ProcessUptime runtime={runtime} /></dd></div><div><dt>系统运行时长</dt><dd>{formatDuration(runtime.systemUptimeSeconds)}</dd></div>
       </dl>
     </details>
   </div>;

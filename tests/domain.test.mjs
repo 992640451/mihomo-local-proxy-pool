@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildMihomoPortConfig, createInitialPorts, dedupePortsByPort, enrichPort, filterPorts, mergeSelectedNodeIds, nextAvailablePort, normalizePort, proxyAddressesForPort, removePortById, reorderPortNode, restorePortState, validatePortDraft } from '../src/domain.js'
+import { buildMihomoPortConfig, createInitialPorts, dedupePortsByPort, enrichPort, enrichPorts, filterEnrichedPorts, filterPorts, mergeSelectedNodeIds, nextAvailablePort, normalizePort, proxyAddressesForPort, removePortById, reorderPortNode, restorePortState, validatePortDraft } from '../src/domain.js'
 import { classifyCountry } from '../server/subscriptionCatalog.mjs'
 
 const nodes = [
@@ -106,4 +106,18 @@ test('builds Mihomo listener and consistent-hashing group for one port', () => {
   const config=buildMihomoPortConfig({port:17894,protocol:'Mixed',nodeIds:['jp-a','us-a'],strategy:'consistent-hashing'},nodes)
   assert.deepEqual(config.proxyGroup,{name:'PPM-17894',type:'load-balance',proxies:['日本节点 A','美国节点 A'],strategy:'consistent-hashing',url:'https://www.gstatic.com/generate_204',interval:60,timeout:5000,'max-failed-times':3})
   assert.deepEqual(config.listener,{name:'ppm-17894',type:'mixed',listen:'127.0.0.1',port:17894,proxy:'PPM-17894',udp:true})
+})
+
+test('batch enrichment indexes nodes once and filters without rebuilding port objects', () => {
+  let reads = 0
+  const input = nodes.map(node => ({ ...node, get id() { reads++; return node.id } }))
+  const rows = enrichPorts(ports, input)
+  assert.equal(reads, nodes.length)
+  const filters = { provider: '全部订阅', country: '日本', status: '全部状态', query: '节点 A' }
+  const filtered = filterEnrichedPorts(rows, filters)
+  assert.equal(filtered.length, 1)
+  assert.equal(filtered[0], rows[0])
+  assert.equal(reads, nodes.length)
+  assert.deepEqual(rows, ports.map(port => enrichPort(port, nodes)))
+  assert.equal(filterPorts(ports, filters, nodes)[0], ports[0])
 })

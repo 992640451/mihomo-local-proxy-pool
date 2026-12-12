@@ -1,0 +1,329 @@
+import { Icon, PageHead, Select } from "../components/ui.jsx";
+import { useSubscriptions } from "../hooks/useSubscriptions.js";
+
+export function SubscriptionsPage({ catalog, refresh }) {
+  const {
+    items, mode, setMode, form, setForm, busy, message, preview, setPreview,
+    editing, setEditing, doPreview, create, openSettings, saveSettings, refreshAll, refreshOne, remove,
+  } = useSubscriptions(refresh);
+  const formatTime = (value) =>
+    value
+      ? new Date(value).toLocaleString("zh-CN", { hour12: false })
+      : "尚未成功";
+  return (
+    <div className="page-stack">
+      <PageHead
+        eyebrow="NATIVE SUBSCRIPTIONS"
+        title="订阅"
+        description="优先级越大排序越靠前，并统一影响节点目录和端口池中的订阅下拉框。"
+        action={
+          <button
+            className="button primary"
+            disabled={Boolean(busy)}
+            onClick={refreshAll}
+          >
+            <Icon name="refresh" />
+            {busy === "all" ? "刷新中…" : "刷新全部"}
+          </button>
+        }
+      />
+      {message && <div className="subscription-message">{message}</div>}
+      <section className="data-card subscription-import">
+        <div className="subscription-import-head">
+          <div>
+            <span className="eyebrow">IMPORT</span>
+            <h2>导入新订阅</h2>
+          </div>
+          <Select
+            value={mode}
+            onChange={(value) => {
+              setMode(value);
+              setPreview(null);
+            }}
+          >
+            <option value="url">订阅 URL</option>
+            <option value="yaml">粘贴 YAML</option>
+          </Select>
+        </div>
+        <div className="subscription-form">
+          <label>
+            <span>名称</span>
+            <input
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="例如：主力订阅"
+            />
+          </label>
+          <label>
+            <span>服务端刷新周期</span>
+            <Select
+              value={String(form.refreshIntervalSeconds)}
+              onChange={(value) =>
+                setForm({ ...form, refreshIntervalSeconds: Number(value) })
+              }
+            >
+              <option value="900">15 分钟</option>
+              <option value="3600">1 小时</option>
+              <option value="21600">6 小时</option>
+              <option value="86400">24 小时</option>
+            </Select>
+          </label>
+          <label>
+            <span>优先级</span>
+            <input
+              type="number"
+              min="-10000"
+              max="10000"
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value })}
+            />
+          </label>
+          {mode === "url" ? (
+            <label className="wide">
+              <span>订阅 URL</span>
+              <input
+                value={form.url}
+                onChange={(e) => setForm({ ...form, url: e.target.value })}
+                placeholder="https://example.com/subscription?token=…"
+              />
+            </label>
+          ) : (
+            <label className="wide">
+              <span>Mihomo / Clash YAML</span>
+              <textarea
+                value={form.content}
+                onChange={(e) => setForm({ ...form, content: e.target.value })}
+                placeholder="proxies:&#10;  - name: …"
+              />
+            </label>
+          )}
+        </div>
+        {preview && (
+          <div className="subscription-preview">
+            <strong>解析成功：{preview.nodeCount} 个节点</strong>
+            <span>{preview.sample.map((item) => item.name).join("、")}</span>
+          </div>
+        )}
+        <div className="subscription-actions">
+          <button
+            className="button ghost"
+            disabled={Boolean(busy) || (!form.url && !form.content)}
+            onClick={doPreview}
+          >
+            {busy === "preview" ? "解析中…" : "预览解析"}
+          </button>
+          <button
+            className="button primary"
+            disabled={
+              Boolean(busy) || !form.name || (!form.url && !form.content)
+            }
+            onClick={create}
+          >
+            {busy === "create" ? "导入中…" : "导入订阅"}
+          </button>
+        </div>
+      </section>
+      <div className="subscription-grid">
+        {items.map((item) => (
+          <article
+            className={`data-card subscription-card ${item.lastError ? "has-error" : ""}`}
+            key={item.id}
+          >
+            <div className="subscription-card-head">
+              <span className="eyebrow">
+                {item.sourceType.toUpperCase()} / {item.id.slice(0, 8)}
+              </span>
+              <div className="subscription-badges">
+                <span className="priority-pill">
+                  优先级 {item.priority || 0}
+                </span>
+                <span
+                  className={`status-pill ${item.enabled ? "online" : "offline"}`}
+                >
+                  {item.enabled ? "已启用" : "已停用"}
+                </span>
+              </div>
+            </div>
+            <h2>{item.name}</h2>
+            <strong className="big-number">{item.nodeCount}</strong>
+            <span> 个节点</span>
+            <p className="mono path-text">
+              {item.url || "本地粘贴内容"}
+              <br />
+              上次成功：{formatTime(item.lastSuccessAt)}
+              <br />
+              刷新周期：{Math.round(item.refreshIntervalSeconds / 60)} 分钟
+            </p>
+            {item.lastError && (
+              <p className="subscription-error">{item.lastError}</p>
+            )}
+            <div className="subscription-actions">
+              <button
+                className="button ghost"
+                disabled={Boolean(busy)}
+                onClick={() => openSettings(item)}
+              >
+                设置
+              </button>
+              <button
+                className="button ghost"
+                disabled={Boolean(busy) || item.sourceType !== "url"}
+                onClick={() => refreshOne(item.id)}
+              >
+                {busy === `refresh-${item.id}` ? "刷新中…" : "刷新"}
+              </button>
+              <button
+                className="button danger"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  if (window.confirm(`确定删除订阅“${item.name}”吗？`))
+                    remove(item.id);
+                }}
+              >
+                删除
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {!items.length && (
+        <section className="data-card empty-state">尚未导入订阅</section>
+      )}
+      <section className="data-card">
+        <h2>订阅库状态</h2>
+        <dl className="detail-list">
+          <div>
+            <dt>数据源</dt>
+            <dd>{catalog.source}</dd>
+          </div>
+          <div>
+            <dt>最后读取</dt>
+            <dd>
+              {new Date(catalog.updatedAt).toLocaleString("zh-CN", {
+                hour12: false,
+              })}
+            </dd>
+          </div>
+          <div>
+            <dt>节点总数</dt>
+            <dd>{catalog.nodes.length}</dd>
+          </div>
+          <div>
+            <dt>国家/地区</dt>
+            <dd>{catalog.countries.length}</dd>
+          </div>
+        </dl>
+      </section>
+      {editing && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !busy) setEditing(null);
+          }}
+        >
+          <form
+            className="confirm-dialog subscription-settings-modal"
+            onSubmit={saveSettings}
+          >
+            <div className="subscription-settings-head">
+              <div>
+                <span className="eyebrow">SUBSCRIPTION SETTINGS</span>
+                <h2>修改订阅设置</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setEditing(null)}
+                aria-label="关闭"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="subscription-settings-grid">
+              <label>
+                <span>订阅名称</span>
+                <input
+                  required
+                  value={editing.name}
+                  onChange={(event) =>
+                    setEditing({ ...editing, name: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                <span>优先级（越大越靠前）</span>
+                <input
+                  required
+                  type="number"
+                  min="-10000"
+                  max="10000"
+                  value={editing.priority}
+                  onChange={(event) =>
+                    setEditing({ ...editing, priority: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                <span>刷新周期</span>
+                <Select
+                  value={String(editing.refreshIntervalSeconds)}
+                  onChange={(value) =>
+                    setEditing({
+                      ...editing,
+                      refreshIntervalSeconds: Number(value),
+                    })
+                  }
+                >
+                  <option value="900">15 分钟</option>
+                  <option value="3600">1 小时</option>
+                  <option value="21600">6 小时</option>
+                  <option value="86400">24 小时</option>
+                  <option value="604800">7 天</option>
+                </Select>
+              </label>
+              <label className="subscription-toggle">
+                <span>
+                  <strong>启用订阅</strong>
+                  <small>停用后不再参与目录和定时刷新</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={editing.enabled}
+                  onChange={(event) =>
+                    setEditing({ ...editing, enabled: event.target.checked })
+                  }
+                />
+              </label>
+              {editing.sourceType === "url" && (
+                <label className="wide">
+                  <span>替换远程 URL（留空保持不变）</span>
+                  <input
+                    type="url"
+                    value={editing.url}
+                    onChange={(event) =>
+                      setEditing({ ...editing, url: event.target.value })
+                    }
+                    placeholder={editing.maskedUrl || "https://…"}
+                  />
+                </label>
+              )}
+            </div>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button ghost"
+                disabled={Boolean(busy)}
+                onClick={() => setEditing(null)}
+              >
+                取消
+              </button>
+              <button className="button primary" disabled={Boolean(busy)}>
+                {busy === `edit-${editing.id}` ? "保存中…" : "保存设置"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
