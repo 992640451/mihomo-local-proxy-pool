@@ -149,6 +149,12 @@ export class SubscriptionStore {
     }
   }
 
+  activeDnsSources() {
+    const rows = this.db.prepare(`SELECT s.id, snap.content_encrypted FROM subscriptions s
+      JOIN subscription_snapshots snap ON snap.id=s.active_snapshot_id WHERE s.enabled=1`).all()
+    return rows.map(row => ({ id: row.id, content: this.box.decrypt(row.content_encrypted) }))
+  }
+
   definitions({ includeOrphaned = false, includeDisabled = false } = {}) {
     const rows = this.db.prepare(`SELECT n.*,s.name provider,s.enabled subscription_enabled,s.priority subscription_priority FROM subscription_nodes n
       JOIN subscriptions s ON s.id=n.subscription_id

@@ -43,6 +43,7 @@ export async function createServices(config, stores) {
 
   const coreOptions = { proxySessionStore }
   if (subscriptionService) {
+    coreOptions.dnsSources = () => subscriptionStore.activeDnsSources()
     coreOptions.definitionProvider = () => subscriptionService.getDefinitions({ includeOrphaned: true, includeDisabled: true })
   }
 

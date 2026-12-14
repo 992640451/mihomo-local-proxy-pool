@@ -242,6 +242,7 @@ Automatic strategies only use nodes that pass health checks. Session rotation re
 ## Core features
 
 - Import subscription URLs or paste Mihomo / Clash YAML.
+- The embedded core supports public TCP resolvers in enabled subscriptions' `dns.nameserver-policy` rules. Exact, `+.` and `*.` patterns apply only to matching node hosts. Hosts shared by multiple subscriptions and unrelated domains use system DNS. Import trusted subscriptions only. Provider resolvers receive queries for matching node hosts.
 - Encrypted subscription storage with last-known-good fallback.
 - HTTP, SOCKS5, and Mixed local port pools.
 - Health checks, failed-node skipping, and Mihomo hot reload.

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import YAML from 'yaml'
+import { subscriptionDns } from './subscriptions/dns.mjs'
 import { buildProxyGroup, LISTENER_TYPES, normalizePortConfig, PORT_STRATEGIES, validatePortConfig } from '../shared/portConfig.js'
 import { SESSION_STRATEGY, nodeFingerprint, publicSession, sessionError } from './proxySessionStore.mjs'
 import { beginProxySession, finishProxySession, requireSessionPort, sessionSnapshot } from './proxySessions.mjs'
@@ -71,6 +72,7 @@ function defaultOptions(options = {}) {
     portRanges: options.portRanges === undefined ? (process.env.EMBEDDED_CORE_PORT_RANGES || '') : options.portRanges,
     listenerHost: options.listenerHost || process.env.EMBEDDED_CORE_LISTENER_HOST || '0.0.0.0',
     controllerAddress: options.controllerAddress || process.env.EMBEDDED_CORE_CONTROLLER_ADDRESS || '0.0.0.0:9090',
+    dnsSources: options.dnsSources,
     definitionProvider: typeof options.definitionProvider === 'function' ? options.definitionProvider : null,
     proxySessionStore: options.proxySessionStore || null,
   }
@@ -135,7 +137,7 @@ async function migrateState(source, definitions) {
   return state
 }
 
-function buildConfig(state, definitions, options) {
+async function buildConfig(state, definitions, options) {
   const byId = new Map(definitions.map(item => [item.id, item]))
   const proxies = new Map(), proxyGroups = [], listeners = []
   // Make enabled subscription nodes measurable before they are assigned to a port.
@@ -176,7 +178,9 @@ function buildConfig(state, definitions, options) {
       udp: true,
     })
   }
+  const dns = options.dnsSources && await subscriptionDns(options.dnsSources(), definitions, proxies)
   return {
+    ...(dns ? { dns } : {}),
     'allow-lan': options.listenerHost !== '127.0.0.1' && options.listenerHost !== '::1',
     'bind-address': options.listenerHost === '0.0.0.0' ? '*' : options.listenerHost,
     mode: 'rule',
@@ -205,7 +209,7 @@ async function reloadCore(options) {
 
 async function persist(source, state, options, shouldReload) {
   const definitions = await resolveDefinitions(source, options)
-  const config = buildConfig(state, definitions, options)
+  const config = await buildConfig(state, definitions, options)
   await atomicWrite(options.statePath, `${JSON.stringify(state, null, 2)}\n`)
   await atomicWrite(options.configPath, YAML.stringify(config))
   const reload = shouldReload ? await reloadCore(options) : { reloaded: false, reloadRequired: Boolean(options.controllerUrl) }

@@ -6,6 +6,8 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+- Fixed proxy connections failing when node hosts require provider-specific TCP DNS rules. The embedded core reads matching rules from saved subscriptions and preserves existing port assignments without requiring reimport.
+
 ## [1.6.0] - 2026-12-14
 
 ### From subscription to working proxy

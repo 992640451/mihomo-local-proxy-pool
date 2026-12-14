@@ -30,7 +30,7 @@ async function responseDetail(response) {
     .slice(0, 240)
 }
 
-function blockedIpv4(address) {
+export function blockedIpv4(address) {
   const parts = address.split('.').map(Number)
   return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 || (parts[0] === 169 && parts[1] === 254)
     || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) || (parts[0] === 192 && parts[1] === 168)

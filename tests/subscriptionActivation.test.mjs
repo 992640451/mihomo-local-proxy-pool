@@ -28,6 +28,7 @@ async function fixture(t) {
     request: async url => new Response(remote.get(url.pathname) || config(), { headers: { etag: 'candidate-etag' } }),
   } })
   const options = { statePath: path.join(root, 'state.json'), configPath: path.join(root, 'config.yaml'),
+    dnsSources: () => store.activeDnsSources(),
     definitionProvider: () => service.getDefinitions({ includeOrphaned: true, includeDisabled: true }), controllerSecret: '' }
   let reloaded = null, rejectAll = false, onReload
   const controller = http.createServer(async (_req, res) => {
@@ -198,4 +199,26 @@ test('API rejects a bad candidate and excludes recovery export until the transac
   assert.match(store.get(original.id).lastError, /核心重载失败/)
   assert.equal((await request('/recovery/export', { password: 'test-only-password' })).status, 200)
   assert.equal(exports(), 1)
+})
+
+test('refresh applies new DNS policy to both the replacement and the bound original node', async t => {
+  const { service, remote, options, currentCore } = await fixture(t)
+  function snapshot(name, ip) {
+    return YAML.stringify({ ...YAML.parse(config(name)), dns: {
+      enable: true, 'nameserver-policy': { '+.example.invalid': 'tcp://' + ip },
+    } })
+  }
+  remote.set('/nodes', snapshot('old', '1.1.1.1'))
+  const sub = await service.create({ name: 'nodes', url: 'https://example.invalid/nodes' })
+  const nodeId = service.getDefinitions()[0].id
+  await applyEmbeddedPort({ source: '', port: 17900, nodeId, ...options })
+  remote.set('/nodes', snapshot('new', '8.8.8.8'))
+  await service.refresh(sub.id)
+  assert.deepEqual(currentCore().dns['nameserver-policy'], {
+    'old.example.invalid': ['tcp://8.8.8.8:53'],
+    'new.example.invalid': ['tcp://8.8.8.8:53'],
+  })
+  assert.deepEqual(currentCore()['proxy-groups'][0].proxies, ['ppm-node-' + nodeId])
+  await service.update(sub.id, { enabled: false })
+  assert.equal(currentCore().dns, undefined)
 })
