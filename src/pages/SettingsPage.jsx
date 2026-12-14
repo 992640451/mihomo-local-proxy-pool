@@ -69,7 +69,7 @@ function BrowserIntegrationSettings() {
     finally { setBusy(false) }
   }
   return <section className="data-card settings-section-card">
-    <SettingsSectionHeader eyebrow="BROWSER INTEGRATIONS" title="浏览器接入" description="集中管理浏览器连接；端口与浏览器窗口的绑定仍在代理端口页完成。" />
+    <SettingsSectionHeader eyebrow="BROWSER INTEGRATIONS" title="浏览器接入" description="集中管理浏览器连接；端口与浏览器窗口的绑定在「我的代理」中完成。" />
     <div className="browser-integration-grid">
       <article className="browser-integration-card">
         <div className="browser-integration-title"><div><strong>Roxy Browser</strong><small>本地 API 与窗口发现</small></div><span className={`settings-status ${config?.configured ? 'connected' : 'pending'}`}>{config?.configured ? '已配置' : '尚未配置'}</span></div>
@@ -86,7 +86,7 @@ function BrowserIntegrationSettings() {
         <p>普通浏览器将通过本机启动助手管理独立用户目录和运行状态。</p>
       </article>
     </div>
-    <p className="settings-section-note">连接 Roxy 后，请到“代理端口”编辑会话轮换端口，选择团队、项目和窗口；保存后即可从端口卡片一键启动。</p>
+    <p className="settings-section-note">连接 Roxy 后，在「我的代理」编辑代理，展开高级设置，选择会话轮换并绑定团队、项目和窗口。保存后即可从列表一键启动。</p>
   </section>;
 }
 
@@ -165,9 +165,9 @@ function SystemDiagnosticsSettings({ runtime, diagnostics, diagnosticBusy, runDi
   </div>;
 }
 
-export function SettingsPage({ runtime, refreshSeconds, setRefreshSeconds, onRecovered }) {
+export function SettingsPage({ initialSection, runtime, refreshSeconds, setRefreshSeconds, onRecovered }) {
   const [activeSection, setActiveSectionState] = useState(() => {
-      const saved = localStorage.getItem("ppm:settingsSection");
+      const saved = initialSection || localStorage.getItem("ppm:settingsSection");
       return SETTINGS_SECTIONS.some(section => section.id === saved) ? saved : "general";
     }),
     [diagnostics, setDiagnostics] = useState(null), [diagnosticBusy, setDiagnosticBusy] = useState(false),

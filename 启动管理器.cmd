@@ -1,6 +1,8 @@
 @echo off
 setlocal DisableDelayedExpansion
 chcp 65001 >nul
+if exist "%~dp0.local\updater\control\" goto docker
+if exist "%~dp0.local\updater\state\pending.json" goto docker
 title Proxy Port Manager - Start
 echo 正在启动管理器，请稍候... / Starting the manager...
 call "%~dp0bin\ppm.cmd" start --background %*
@@ -21,3 +23,6 @@ echo.
 echo 按任意键关闭此窗口... / Press any key to close this window...
 pause >nul
 exit /b %PPM_RESULT%
+
+:docker
+"%~dp0scripts\managed-docker.cmd" start %*

@@ -159,14 +159,12 @@ The management service is ready when the response contains `status: ok`.
 
 ## First use
 
-1. Open **Subscriptions (订阅)** and enter a subscription URL or paste Mihomo / Clash YAML.
-2. Open **Proxy Ports (代理端口)** and select **Create Port Pool (新建端口池)**.
-3. Use port `17900` and choose `Mixed`. For one node, select **Manual (手动选择)**; the default **Failover (主备切换)** requires at least two nodes.
-4. Save, then run **Check (检测)** and confirm it reports “Listener reachable”.
-5. Use the protocol icon beside the port and paste the proxy address into your application.
-6. Test selected nodes in **Nodes (节点)** and view verification history in **Observability (可观测性)**. Enable background probes explicitly if needed.
+1. On **Home (首页)** choose **Add subscription (添加订阅)**. Enter a subscription URL or paste Mihomo / Clash YAML, then select **Import (导入订阅)**.
+2. Select **New proxy (新建代理)**. Choose one node for a fixed route or several for automatic failover. The first free port starting at `17900` and the `Mixed` protocol are selected by default. Open **Advanced settings (高级设置)** to change the port, protocol, strategy or browser-local name.
+3. Choose **Create proxy (创建代理)**. The optional check after saving is enabled by default. It tests the listener and contacts an external exit lookup service through the proxy. You can also run **Test connection (测试连接)** later under **My proxies (我的代理)**.
+4. Once connected, choose **Copy address (复制地址)** and paste the address into your application. Mixed copies the HTTP address by default. Use the adjacent arrow for SOCKS5.
 
-“Listener reachable” only confirms that a port accepts connections. Also click **Verify (验证)** to check access to the exit-lookup service through the proxy. Node tests measure request latency, not download bandwidth.
+Test node latency under **订阅与节点 → 节点列表**. View verification history or enable scheduled checks under **高级工具 → 运行监控**.
 
 For connection-based rotation, select at least two nodes and choose **Connection round robin**. Rotation applies to new connections; an established TCP connection does not move between nodes.
 
@@ -211,7 +209,7 @@ Browsers, IDEs, downloaders, and crawlers usually accept the same settings: host
 
 1. Select at least two healthy nodes for the pool.
 2. Choose **Connection round robin** and save.
-3. Click **Verify** in the port list.
+3. Under **My proxies (我的代理)** choose **More (更多操作)**, then **Verify exit distribution (验证出口分布)** for eight requests.
 4. The service opens eight independent connections and reports success rate, exit-IP distribution, and average latency.
 
 Multiple exit IPs usually indicate that rotation is working. Different nodes may share the same public exit, so one unique IP does not always mean round robin failed. Check node health and Mihomo logs as well.

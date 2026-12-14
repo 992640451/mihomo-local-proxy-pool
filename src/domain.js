@@ -40,7 +40,7 @@ export function restorePortState(nodes, listeners = [], saved = []) {
 
 export function enrichPort(port, nodes = []) {
   const normalized = normalizePort(port)
-  const byId = new Map(nodes.map(node => [node.id, node]))
+  const byId = nodes instanceof Map ? nodes : new Map(nodes.map(node => [node.id, node]))
   const selectedNodes = normalized.nodeIds.map(id => byId.get(id)).filter(Boolean)
   const unavailableNodeIds = normalized.isGlobal ? [] : normalized.nodeIds.filter(id => !byId.has(id))
   const nodeWarning = unavailableNodeIds.length
@@ -57,17 +57,18 @@ export function nextAvailablePort(ports, start = 17900, end = 17999) {
 
 export function filterPorts(ports, filters, nodes = []) {
   const query = filters.query.trim().toLowerCase()
+  const byId = new Map(nodes.map(node => [node.id, node]))
   return ports.filter(rawPort => {
-    const port = enrichPort(rawPort, nodes)
+    const port = enrichPort(rawPort, byId)
     const selectedNodes = port.nodes
     if (port.isGlobal && filters.provider !== '全部订阅') return false
     if (port.isGlobal && filters.country !== '全部国家') return false
     if (filters.provider !== '全部订阅' && !selectedNodes.some(node => node.provider === filters.provider)) return false
     if (filters.country !== '全部国家' && !selectedNodes.some(node => node.country === filters.country)) return false
-    if (filters.status === '在线' && !port.enabled) return false
+    if (['在线', '已启用'].includes(filters.status) && !port.enabled) return false
     if (filters.status === '已停用' && port.enabled) return false
     if (filters.status === '节点异常' && !port.nodeWarning) return false
-    const haystack = [port.port, port.protocol, port.routeName, port.listenerName, port.nodeWarning, port.isGlobal ? '系统配置 动态路由 全局监听' : '', PORT_STRATEGIES[port.strategy]?.label, ...selectedNodes.flatMap(node => [node.provider, node.country, node.name, node.code])]
+    const haystack = [proxyName(port), port.port, port.protocol, port.routeName, port.listenerName, port.nodeWarning, port.isGlobal ? '系统配置 动态路由 全局监听' : '', PORT_STRATEGIES[port.strategy]?.label, ...selectedNodes.flatMap(node => [node.provider, node.country, node.name, node.code])]
     return !query || haystack.join(' ').toLowerCase().includes(query)
   })
 }
@@ -78,6 +79,7 @@ export function validatePortDraft(draft, ports, editingId = null) {
   if (!(port >= 17891 && port <= 17893) && !(port >= 17900 && port <= 17999)) return '可用端口范围为 17891–17893 或 17900–17999'
   if (ports.some(item => item.id !== editingId && Number(item.port) === port)) return `端口 ${port} 已被占用`
   if (!nodeIds.length) return '请至少选择一个代理节点'
+  if (nodeIds.length > 64) return '一个代理最多选择 64 个节点，请减少选择'
   if (!PORT_STRATEGIES[normalized.strategy]) return '请选择节点使用方式'
   if (nodeIds.length < PORT_STRATEGIES[normalized.strategy].minNodes) return `${PORT_STRATEGIES[normalized.strategy].label}至少需要 ${PORT_STRATEGIES[normalized.strategy].minNodes} 个节点`
   return ''
@@ -120,3 +122,36 @@ export function buildMihomoPortConfig(rawPort, nodes = []) {
 }
 
 export function removePortById(ports, id) { return ports.filter(item => item.id !== id) }
+
+export function proxyName(port) {
+  if (port.alias) return port.alias
+  if (port.isGlobal) return '全局代理'
+  const regions = [...new Set(port.nodes?.map(node => node.country).filter(Boolean))]
+  return regions.length === 1 ? regions[0] + '代理' : regions.length ? '多地区代理' : '本地代理'
+}
+
+export function changeSelection(draft, nodeIds, automatic) {
+  return normalizePort({ ...draft, nodeIds, strategy: automatic ? (nodeIds.length > 1 ? 'fallback' : 'select') : draft.strategy })
+}
+
+export function connectionSummary(result) {
+  const exit = result.distribution[0]
+  const state = !result.successes ? 'offline' : result.failures ? 'partial' : 'online'
+  return {
+    state, checkedAt: result.checkedAt, latencyMs: exit?.averageLatencyMs,
+    country: exit?.country, detail: state === 'offline' ? '端口已打开，但出口请求失败。请检查节点或稍后重试。'
+      : state === 'partial' ? `仅 ${result.successes}/${result.attempts} 次请求成功，请检查节点。` : '',
+  }
+}
+
+// Keep recent results across refreshes only while the route and session still match.
+export function restoreListeners(listeners, previous) {
+  const byPort = new Map(previous.map(port => [Number(port.port), port]))
+  return dedupePortsByPort(listeners).map(port => {
+    const old = byPort.get(Number(port.port))
+    if (!old) return port
+    const signature = item => JSON.stringify([item.enabled, item.protocol, item.strategy, item.nodeIds,
+      item.strategyOptions, item.proxySession?.sessionId, item.isGlobal, item.routeName])
+    return signature(old) === signature(port) ? { ...port, listenerCheck: old.listenerCheck, egress: old.egress } : port
+  })
+}

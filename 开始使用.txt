@@ -1,6 +1,18 @@
 Proxy Port Manager — Windows 开始使用
 English: START_HERE.txt
 
+已接入网页更新器的 Docker 部署
+如果项目目录下有 .local\updater\control，三个入口会使用受管 Docker 配置。
+1. 启动 Docker Desktop，双击“启动管理器.cmd”，等待容器就绪并打开管理页面。
+2. “打开管理页面.cmd”只打开 http://127.0.0.1:4173，使用现有账号和密码登录。
+3. “停止管理器.cmd”停止管理器、代理内核和更新器，保留数据卷。
+关闭浏览器不会停止容器。更新或恢复期间请等待操作完成再启停服务。
+手动查看状态可在项目目录运行 docker compose -f .local/updater/control/deployment.compose.json ps
+请保管好 .env 和 .local/updater。完整备份前先停止容器，再备份 .env 和两个数据卷。
+不要执行 docker compose down -v。部署说明见 DOCKER_ZH.md。
+
+以下说明适用于 Windows 便携包
+
 一、下载与解压
 从项目 Releases 下载文件名含 windows-x64 的便携 ZIP；ARM 电脑选 windows-arm64。
 下载入口：https://github.com/992640451/mihomo-local-proxy-pool/releases
@@ -25,9 +37,10 @@ English: START_HERE.txt
 
 四、第一次配置代理
 本项目不提供节点，请准备你有权使用的 Mihomo / Clash 订阅。
-登录后：订阅 → 导入订阅；代理端口 → 新建端口池。
-可用端口 17900、协议 Mixed；单节点选“手动选择”，主备切换至少需要两个节点。
-保存后先“检测”监听，再“验证”实际出口。将对应代理地址填入需要代理的应用。
+在首页添加订阅，导入后点击“新建代理”。默认从端口 17900 开始分配，协议为 Mixed。
+选择一个节点可固定使用，多个节点默认主备切换。需要其他策略时展开“高级设置”。
+创建时默认测试连接，会通过代理请求外部出口查询服务，可取消勾选。
+连接正常后点击“复制地址”，粘贴到应用中。旁边的箭头可选择 SOCKS5。
 管理页面的 4173 端口不是代理端口；程序不会自动修改系统代理。
 
 五、启动不了时

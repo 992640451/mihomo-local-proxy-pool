@@ -11,7 +11,7 @@ export function ObservabilityPage() {
   const locked = busy || !data?.supported || data?.running || Date.now() < data?.nextAllowedAt;
   const update = (key, value) => setDraft(current => ({ ...current, [key]: value }));
   return <div className="page-stack observation-page">
-    <PageHead eyebrow="OBSERVABILITY" title="可观测性" description="区分监听可连接与真实代理出口可用。数据持久化在本机；后台检测默认关闭，启用后会产生真实外部请求。" />
+    <PageHead eyebrow="OBSERVABILITY" title="运行监控" description="区分监听可连接与真实代理出口可用。数据持久化在本机；后台检测默认关闭，启用后会产生真实外部请求。" />
     {(error || actionError) && <p className="observation-error" role="alert">{actionError || error}</p>}
     {notice && <p role="status" className="observation-note">{notice}</p>}
     {data && !data.supported && <p className="observation-note">当前部署不支持主动检测；仅内置 Mihomo 模式可启用。</p>}

@@ -20,6 +20,9 @@ export function DevicesPage() {
     refreshing.current = true;
     try {
       const result = await request();
+      if (![result?.devices, result?.pools, result?.bindings].every(Array.isArray)) {
+        throw new Error("设备信息不完整，请刷新设备后重试。");
+      }
       if (live.current) { setData(result); setLoadError(''); }
     } catch (cause) { if (live.current) setLoadError(cause.message); }
     finally { refreshing.current = false; }

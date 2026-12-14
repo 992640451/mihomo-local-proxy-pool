@@ -1,6 +1,20 @@
 Proxy Port Manager — Start here on Windows
 简体中文：开始使用.txt
 
+Managed Docker installations
+If .local\updater\control exists in the project folder, the launchers use Docker.
+1. Start Docker Desktop and double-click 启动管理器.cmd to start the containers
+   and open the dashboard when ready.
+2. 打开管理页面.cmd only opens http://127.0.0.1:4173. Use your existing login.
+3. 停止管理器.cmd stops the manager, proxy core and updater, keeping the volumes.
+Closing the browser leaves the containers running. Wait for any update or restore
+to finish before starting or stopping services. To check status, run
+docker compose -f .local/updater/control/deployment.compose.json ps
+Keep .env and .local/updater private. Stop the containers before backing up
+.env and both volumes. Never run docker compose down -v. See DOCKER.md.
+
+The following instructions apply to the Windows portable bundle.
+
 1. Download and extract
 In project Releases, download the portable ZIP containing windows-x64 in its name;
 choose windows-arm64 for an ARM PC.
@@ -33,11 +47,13 @@ The filenames and most of the web interface are currently Chinese.
 
 4. Configure your first proxy
 This project does not provide nodes. Bring an authorized Mihomo / Clash subscription.
-Import it in 订阅 (Subscriptions), then use 代理端口 (Proxy Ports) to create a pool.
-Try port 17900 and Mixed protocol. Choose 手动选择 (Manual) for one node;
-主备切换 (Failover) requires at least two nodes.
-Save, then 检测 (Check) the listener and 验证 (Verify) the exit.
-Copy the corresponding proxy address into the app that needs it.
+Add your subscription on the home page and choose 新建代理 (New proxy).
+The default protocol is Mixed. Ports are assigned starting at 17900.
+Choose one node for a fixed route or several for failover. For other strategies,
+expand 高级设置 (Advanced settings). The optional connection test is on by default
+and contacts an external exit lookup service through the proxy.
+Choose 复制地址 (Copy address) and paste the address into your application.
+Use the adjacent arrow for SOCKS5.
 The dashboard port 4173 is not a proxy port. System proxy settings are not changed.
 
 5. Troubleshooting

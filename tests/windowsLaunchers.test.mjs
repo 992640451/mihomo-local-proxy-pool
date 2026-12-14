@@ -60,6 +60,52 @@ test('real cmd launchers accept Chinese/special paths, forward arguments and pre
   }
 })
 
+test('managed Windows launchers use the registered Docker deployment and protect updates', { skip: process.platform !== 'win32' }, async t => {
+  const temporary = await fixture(t)
+  const folder = path.join(temporary, '中文 & Docker (test)!')
+  const control = path.join(folder, '.local', 'updater', 'control')
+  const state = path.join(folder, '.local', 'updater', 'state')
+  const compose = '.local/updater/control/deployment.compose.json'
+  await mkdir(control, { recursive: true })
+  await mkdir(state)
+  await mkdir(path.join(folder, 'scripts'))
+  await cp(path.join(root, 'scripts', 'managed-docker.cmd'), path.join(folder, 'scripts', 'managed-docker.cmd'))
+  for (const file of WINDOWS_LAUNCHERS) await cp(path.join(root, file), path.join(folder, file))
+
+  // Stand in for docker.exe with Node running the "compose" fixture. No host Docker or browser.
+  const docker = path.join(folder, 'docker.exe')
+  await link(process.execPath, docker).catch(() => cp(process.execPath, docker))
+  await writeFile(path.join(folder, 'compose'), 'console.log(JSON.stringify(process.argv.slice(2))); process.exitCode = Number(process.env.TEST_RESULT)')
+  const env = smokeEnvironment(folder, 4173, 19090)
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH'
+  env[pathKey] = [folder, path.dirname(process.env.ComSpec)].join(path.delimiter)
+  const run = (index, code = 0) => runWindowsLauncher(path.join(folder, WINDOWS_LAUNCHERS[index]), ['--no-open'], {
+    cwd: temporary, env: { ...env, TEST_RESULT: String(code) },
+  })
+
+  const missing = await run(0)
+  assert.equal(missing.code, 1, missing.output)
+  assert.match(missing.output, /找不到受管 Docker 部署配置/)
+  await writeFile(path.join(folder, compose), '{}')
+  for (const [index, action] of [[0, ['up', '-d', '--no-recreate', '--wait', '--wait-timeout', '90']], [2, ['stop']]]) {
+    for (const code of [0, 7]) {
+      const result = await run(index, code)
+      assert.equal(result.code, code, result.output)
+      assert.ok(result.output.includes(JSON.stringify(['-f', compose, ...action])), result.output)
+    }
+  }
+  await writeFile(path.join(state, 'pending.json'), '{}')
+  for (const index of [0, 2]) {
+    const blocked = await run(index)
+    assert.equal(blocked.code, 1, blocked.output)
+    assert.match(blocked.output, /网页更新或恢复正在进行/)
+    assert.ok(!blocked.output.includes(compose))
+  }
+  const dashboard = await run(1)
+  assert.equal(dashboard.code, 0, dashboard.output)
+  assert.ok(!dashboard.output.includes(compose))
+})
+
 test('internal Windows CLI keeps the installation root and supports source and bundled runtimes', { skip: process.platform !== 'win32' }, async t => {
   const temporary = await fixture(t)
   for (const packaged of [false, true]) {
