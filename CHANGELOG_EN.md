@@ -6,6 +6,8 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-14
+
 ### From subscription to working proxy
 
 - The home page guides you through importing a subscription, creating a proxy and copying its address. Select one node for a fixed route or several for automatic failover. Ports are assigned automatically, with protocol and routing options under advanced settings.
