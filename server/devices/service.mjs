@@ -74,7 +74,7 @@ export class DeviceService {
     this.statuses.set(binding.deviceId, { ...this.statuses.get(binding.deviceId), state: 'connected', error: null })
   }
   connect(id, port) { return this.exclusive(async () => {
-    if (!this.supported || this.stopping) throw deviceError('请在电脑端便携服务中使用设备接入。', 'DEVICE_UNSUPPORTED', 501)
+    if (!this.supported || this.stopping) throw deviceError('设备接入不可用，请检查电脑端桥接服务或便携版。', 'DEVICE_UNSUPPORTED', 501)
     await this.requirePool(port)
     const device = await this.findDevice(id)
     const existing = this.store.bindings[id]

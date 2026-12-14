@@ -65,7 +65,7 @@ export function DevicesPage() {
     </section>
     {(error || loadError) && <p className="observation-error" role="alert">{error || loadError}</p>}
     {notice && <p className="observation-note" role="status">{notice}</p>}
-    {data && !data.supported ? <section className="data-card device-setup"><h2>请使用电脑端便携服务</h2><p>设备接入需要连接电脑上的 ADB；当前容器部署不支持直接控制宿主机设备。</p></section> : <section className="data-card device-setup">
+    {data && !data.supported ? <section className="data-card device-setup"><h2>请启用电脑端 ADB 桥接</h2><p>使用 Docker Desktop 时，请按 README 的设备接入说明配置 Windows 桥接服务。也可以使用电脑端便携版。</p></section> : <section className="data-card device-setup">
       <div><h2>一键接入</h2><p className="muted">先启动 MuMu；只有一个设备和端口池时，会自动选好。</p></div>
       {data?.discoveryError && <p className="observation-error">{data.discoveryError}</p>}
       {data && !data.devices.length && !data.discoveryError && <p className="empty-state">暂无设备。启动 MuMu 后点击“刷新设备”；真机请连接 USB 并允许调试。</p>}
@@ -97,6 +97,6 @@ export function DevicesPage() {
         {(item.enabled || item.phase !== 'disconnected') && <button className="button ghost" disabled={Boolean(busy)} onClick={() => act('disconnect', item.deviceId, 'disconnect')}>断开并恢复</button>}
       </article>)}
     </div></section>}
-    <p className="device-footnote">换电脑后启动管理器并连接设备即可重建通道。复制完整便携目录可保留接入配置；新设备首次仍需允许 ADB 调试。设备出口验证会向 ipwho.is 发起一次明文 HTTP 查询，仅用于诊断。</p>
+    <p className="device-footnote">使用 Docker 时请保持电脑端 ADB 桥接服务运行。新设备首次需允许 ADB 调试。设备出口验证会向 ipwho.is 发起一次明文 HTTP 查询，仅用于诊断。</p>
   </div>;
 }

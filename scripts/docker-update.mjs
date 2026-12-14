@@ -62,6 +62,10 @@ try {
     if (image.status !== 0 || !/^sha256:[a-f0-9]{64}$/.test(image.stdout?.trim())) throw new Error('无法确认新构建的镜像');
     if (await readJson(path.resolve('.local/updater/state/pending.json'))) throw new Error('构建期间已开始网页更新，取消重建');
     managed.services[service].image = image.stdout.trim();
+    // Keep the opt-in host bridge synchronized without replacing managed credentials.
+    const bridgeToken = sourceConfig.services[service].environment.PPM_ADB_BRIDGE_TOKEN;
+    if (bridgeToken) managed.services[service].environment.PPM_ADB_BRIDGE_TOKEN = bridgeToken;
+    else delete managed.services[service].environment.PPM_ADB_BRIDGE_TOKEN;
     await writeJson(managedFile, managed);
     compose.push('-p', managed.name, '-f', managedFile);
     console.log('[docker:update] 保留现有网页更新器和数据卷接入。');

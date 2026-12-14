@@ -28,6 +28,7 @@ export function resolveConfig(env = process.env) {
 
   return {
     root, deploymentMode, subscriptionMode,
+    adbBridgeToken: deploymentMode === 'container' ? env.PPM_ADB_BRIDGE_TOKEN : undefined,
     embeddedCore: isEmbeddedCoreEnabled(env),
     host: env.APP_HOST || '127.0.0.1',
     port: Number(env.PORT || 4180),

@@ -12,6 +12,7 @@ import { ObservationService } from '../observability/service.mjs'
 import { UpdateService, launchPortableWorker } from '../updates/service.mjs'
 import { RoxyIntegrationService } from '../browser/roxyService.mjs'
 import { AdbClient } from '../devices/adb.mjs'
+import { BridgeClient } from '../devices/bridge.mjs'
 import { DeviceStore } from '../devices/store.mjs'
 import { DeviceService } from '../devices/service.mjs'
 import {
@@ -58,9 +59,11 @@ export async function createServices(config, stores) {
 
   const deviceStore = new DeviceStore(files.devices)
   await deviceStore.initialize()
+  const bridge = config.adbBridgeToken ? new BridgeClient(config.adbBridgeToken) : null
   const deviceService = new DeviceService({
-    adb: new AdbClient(), store: deviceStore, loadCatalog: loadLiveCatalog,
-    supported: config.deploymentMode !== 'container',
+    adb: bridge ?? new AdbClient(), store: deviceStore, loadCatalog: loadLiveCatalog,
+    checkPort: bridge ? port => bridge.checkPort(port) : undefined,
+    supported: config.deploymentMode !== 'container' || Boolean(bridge),
   })
 
   let roxyService = null

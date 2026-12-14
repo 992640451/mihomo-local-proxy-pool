@@ -172,7 +172,17 @@ curl.exe http://127.0.0.1:4173/healthz
 
 ## 如何让应用使用代理
 
-### MuMu / Android 免安装接入（便携版）
+### MuMu / Android 免安装接入（便携版或 Docker Desktop）
+
+便携版可直接使用。Windows Docker Desktop 从本地源码部署时，可在项目根目录用 Node.js 22.0 或更高版本启用桥接。
+
+1. 确认已有项目 `.env`，运行 `node scripts/adb-bridge.mjs --init` 生成独立密钥。不要分享密钥或提交 `.env`。
+2. 运行 `node scripts/adb-bridge.mjs` 并保持运行。桥接仅监听 Windows 本机 `127.0.0.1:45467`，容器通过 `host.docker.internal` 访问。无需开放 ADB 端口。
+3. 在另一个终端运行 `npm run docker:update`，等待健康检查通过。桥接仅允许项目默认的代理池端口 17900–17999，设备侧使用 27900–27999。
+
+停用桥接前，先在页面断开设备并确认原代理已恢复，再停止桥接进程。要完全关闭容器接入，删除 `.env` 中的 `PPM_ADB_BRIDGE_TOKEN` 一行并重新运行 `npm run docker:update`。使用网页更新切换到未包含桥接代码的官方镜像后，需要从本地源码重新构建才能继续使用此功能。
+
+**接入步骤**
 
 1. 启动 MuMu，再打开管理页面的 **设备接入**。
 2. 选择设备和已启用的 **HTTP / Mixed** 端口池；只有一个选项时自动选好。
