@@ -7,10 +7,8 @@
 ## 启动
 
 1. 运行 `npm run init`，生成 `.env` 和仅在初始化时显示的管理密码。
-2. 运行 `docker compose config`。
-3. 运行 `docker compose build --pull`。
-4. 运行 `docker compose up -d`。
-5. 检查 `http://127.0.0.1:4173/healthz`。
+2. 运行 `npm run docker:up`，自动构建并接入独立更新器。只有更新器使用 Docker socket。后续启动请使用同一命令，保留网页选中的镜像。
+3. 检查 `http://127.0.0.1:4173/healthz`。
 
 API 根据原生订阅数据库中选定的节点生成 `/mihomo/config.yaml`。两个容器共享 `proxy-mihomo-data` 卷，API 通过私有 Controller 热重载 Mihomo。
 
@@ -71,10 +69,10 @@ git pull --ff-only
 npm run docker:update
 docker compose ps
 # 停止但不删除数据：
-docker compose down
+docker compose -f .local/updater/control/deployment.compose.json stop
 ```
 
-`docker:update` 只重建并替换管理服务容器，等待健康检查，保留 Mihomo 容器与数据卷。持续开发时在单独终端保持 `npm run docker:watch` 运行。除非确实要删除持久化数据，否则不要使用 `docker compose down -v`。按摘要固定 GHCR 镜像部署见 [发布工程](RELEASING.md)。
+`docker:update` 只重建并替换管理服务容器，等待健康检查，保留 Mihomo 容器与数据卷。首次执行会自动接入更新器。不需要 Docker socket 的开发环境可使用 `npm run docker:update -- --no-updater` 并在单独终端保持 `npm run docker:watch` 运行。除非确实要删除持久化数据，否则不要使用 `docker compose down -v`。按摘要固定 GHCR 镜像部署见 [发布工程](RELEASING.md)。
 
 ## 持久化登录会话
 

@@ -64,7 +64,7 @@ export async function openReleasePr({ root, api, repository, defaultBranch }) {
     pr = await api('pulls', { method: 'POST', body: {
       title: `构建: 准备 ${plan.version} 发布`, head: branch, base: defaultBranch,
       body: `准备将 ${plan.previousVersion} 更新至 **${plan.version}**。合并此 PR 会自动创建 ${plan.tag} 并启动正式发布，全部构建、测试和签名通过后公开制品。\n\n` +
-        `升级来源范围：**${plan.policy.minVersion} → ${plan.policy.maxVersion}**（含两端）。${plan.upgrade === 'current-tested' ? '发起者已声明完成当前版本到目标版本的升级测试。' : '保留原有范围；这不代表当前版本一定可以网页直升，请核对目标用户的来源版本。'}\n\n` +
+        `升级来源范围：**${plan.policy.minVersion} → ${plan.policy.maxVersion}**（含两端）。${plan.upgrade === 'current-tested' ? '发起者已声明完成当前版本到目标版本的升级测试。' : '保留原有最低版本，并将直升范围扩展到当前版本。合并前请验证升级兼容性。'}\n\n` +
         `请在 Files changed 中审核双语发行说明，尤其是自动生成的提交草稿，并等待 CI 通过后合并。可直接在 GitHub 网页编辑说明；英文草稿若包含中文提交标题，需要人工翻译。\n\n` +
         `自动同步包与锁文件、Compose 应用镜像、双语变更记录和发布计划。API 主版本与 Mihomo 版本独立。\n\n` +
         `如果默认分支又加入了需要一同发布的功能，请先关闭此 PR 并删除发布分支，再从“准备新版本”重新生成。\n\n基线提交：\`${plan.baseSha}\`。`,

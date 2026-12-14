@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+### In-app updates
+
+- Standard portable packages and Docker deployments started with `npm run docker:up` can install and restart from the version dialog. The updater backs up data and verifies the new version, storage and listeners after restart.
+- Direct updates from v1.4.1 and v1.5.0 are supported. If an older Docker installation can only check for updates, run `npm run updates:setup-docker` once in the original directory and refresh the page. Only the updater needs Docker socket access.
+- Starting a managed deployment with `npm run docker:up` retains the selected version. Release preparation now includes the preceding stable version by default.
+
 ## [1.5.0] - 2026-12-12
 
 ### Port management and interface

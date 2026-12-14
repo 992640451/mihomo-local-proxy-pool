@@ -10,10 +10,8 @@ published on the local-only TCP/UDP ranges `127.0.0.1:17891-17893` and
 ## Start
 
 1. Run `npm run init` to generate `.env` and a one-time management password.
-2. Run `docker compose config`.
-3. Run `docker compose build --pull`.
-4. Run `docker compose up -d`.
-5. Check `http://127.0.0.1:4173/healthz`.
+2. Run `npm run docker:up` to start the stack including the independent updater. Only the updater uses the Docker socket. Repeat this command to preserve the version selected in the dashboard.
+3. Check `http://127.0.0.1:4173/healthz`.
 
 The API generates `/mihomo/config.yaml` from the selected nodes in its native
 subscription database. The named volume `proxy-mihomo-data` is mounted
@@ -150,12 +148,11 @@ git pull --ff-only
 npm run docker:update
 docker compose ps
 # Stop without deleting data:
-docker compose down
+docker compose -f .local/updater/control/deployment.compose.json stop
 ```
 
 `docker:update` rebuilds and recreates only the management service, waits for its
-health check, and preserves the Mihomo container and volumes. During development,
-keep `npm run docker:watch` running in a separate terminal. Never use
+health check, and preserves the Mihomo container and volumes. First use also starts the updater. To develop without socket access on an unmanaged installation, run `npm run docker:update -- --no-updater` and keep `npm run docker:watch` running in a separate terminal. Never use
 `docker compose down -v` unless you intend to delete the persistent data.
 For digest-pinned GHCR deployment, see [Release engineering](RELEASING_EN.md).
 

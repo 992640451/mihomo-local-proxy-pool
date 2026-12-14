@@ -132,8 +132,10 @@ Windows 用户请确认 Docker Desktop 正在使用 Linux containers。
 git clone https://github.com/992640451/mihomo-local-proxy-pool.git
 cd mihomo-local-proxy-pool
 npm run init
-docker compose up -d --build
+npm run docker:up
 ```
+
+`npm run docker:up` 会启动管理器、Mihomo 和独立更新器。只有更新器挂载 Docker socket，具备控制宿主机容器的权限。以后用同一命令启动，保留网页更新选中的版本。如不授予此权限，可用 `docker compose up -d --build`，仅检查版本。
 
 `npm run init` 会创建本机专用的 `.env`、随机密钥和管理员密码。请保存终端中显示的密码；密码不会写入仓库。
 
@@ -273,7 +275,7 @@ Compose 默认发布 `17891-17893` 和 `17900-17999`。如果启动时报端口�
 
 ## 常用命令
 
-网页更新：登录后点击侧栏底部版本按钮或“系统设置 → 版本更新”。新便携包可直接使用，Docker 首次需接入独立更新器，详见 [网页版本更新](docs/UPDATING.md) / [English](docs/UPDATING_EN.md)。更新会自动备份、重启并核验目标版本。
+网页更新：登录后点击侧栏底部版本按钮或“系统设置 → 版本更新”。标准便携包和通过 `npm run docker:up` 启动的 Docker 安装可直接使用。旧版 Docker 缺少更新器时，在原目录运行一次 `npm run updates:setup-docker`，详见 [网页版本更新](docs/UPDATING.md) / [English](docs/UPDATING_EN.md)。更新会自动备份、重启并核验目标版本。
 
 以下命令适用于 **Docker / 源码部署**，Windows 便携用户日常使用上面的三个双击入口即可。
 
@@ -290,15 +292,15 @@ docker compose logs -f --tail=100
 git pull --ff-only
 npm run docker:update
 
-# 停止服务但保留数据
-docker compose down
+# 停止受管部署，保留数据
+docker compose -f .local/updater/control/deployment.compose.json stop
 ```
 
 不要随意运行 `docker compose down -v`，它会删除订阅、会话和端口池数据。
 
 本地修改代码后运行 `npm run docker:update`。该命令会重建并强制替换管理服务容器，等待健康检查通过后再结束，不会重建 Mihomo 容器，也不会删除持久化数据。
 
-需要持续开发时，可在单独终端运行。**PowerShell / CMD / Bash / Zsh 通用，在源码目录执行：**
+未接入更新器的源码环境需要持续开发时，可在单独终端运行。**PowerShell / CMD / Bash / Zsh 通用，在源码目录执行：**
 
 ```text
 npm run docker:watch
@@ -312,7 +314,7 @@ Compose 会监听应用源码、服务端代码、依赖和容器配置的变化
 
 ```text
 npm run init -- --reset-password
-docker compose up -d --force-recreate proxy-port-manager
+npm run docker:up
 ```
 
 该命令只重置管理员凭据，不会更换订阅加密密钥。

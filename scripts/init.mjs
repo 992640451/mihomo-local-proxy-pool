@@ -88,12 +88,7 @@ async function main() {
   console.log(`管理账号：${result.username}`)
   console.log(`管理密码：${result.password}`)
   console.log('请立即保存密码；配置文件只保存不可逆的 Scrypt 哈希。')
-  if (passwordReset) console.log('下一步：docker compose up -d --force-recreate proxy-port-manager')
-  else {
-    console.log('下一步：docker compose config')
-    console.log('然后运行：docker compose build --pull')
-    console.log('最后运行：docker compose up -d')
-  }
+  console.log('下一步：npm run docker:up（独立更新器使用 Docker socket，管理服务不挂载该接口）')
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

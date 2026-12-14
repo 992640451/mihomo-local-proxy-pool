@@ -10,8 +10,8 @@ import { platformTarget, verifyManifest } from './manifest.mjs'
 
 const codeRoot = fileURLToPath(new URL('../../', import.meta.url))
 export class UpdateService {
-  constructor({ directory, version, keys, launch = null }) {
-    Object.assign(this, { directory, version, keys, launch })
+  constructor({ directory, version, keys, deploymentMode, launch = null }) {
+    Object.assign(this, { directory, version, keys, deploymentMode, launch })
     this.jobs = new UpdateJobs(directory)
     this.discovery = new UpdateDiscovery({ directory, version, keys })
   }
@@ -21,10 +21,14 @@ export class UpdateService {
     const deployment = await readJson(path.join(this.directory, 'deployment.json'))
     const latest = publicJob(await this.jobs.latest())
     let reason = info.warning || info.unsupportedReason || deployment?.unsupportedReason
-    if (!reason && !deployment) reason = '此安装尚未接入网页更新器，请先按升级文档完成一次性接入'
+    if (!reason && !deployment) {
+      reason = this.deploymentMode === 'container'
+        ? '当前容器没有独立更新器。请在宿主机的项目目录运行 npm run docker:up，完成后刷新页面。'
+        : '此启动方式仅支持检查版本。请从便携包自带的启动入口运行，或使用受管 Docker 部署。'
+    }
     if (!reason && deployment?.mode === 'docker') {
       const heartbeat = await readJson(path.join(this.directory, 'heartbeat.json'))
-      if (!heartbeat || Date.now() - heartbeat.at > 30000) reason = 'Docker 更新器尚未运行，请检查 updater 服务'
+      if (heartbeat?.protocol !== 1 || !Number.isFinite(heartbeat.at) || Math.abs(Date.now() - heartbeat.at) > 30000) reason = 'Docker 更新器未响应，请在宿主机的项目目录运行 npm run docker:up 恢复服务'
     }
     if (!reason && info.manifest && !(deployment?.mode === 'docker' ? info.manifest.docker : info.manifest.portable?.[platformTarget()])) reason = '该发布不支持当前部署平台'
     return { currentVersion: this.version, latestVersion: info.latestVersion, hasUpdate: info.hasUpdate, checkedAt: info.checkedAt, publishedAt: info.publishedAt, notes: info.notes, releaseUrl: info.releaseUrl, digest: info.digest, warning: info.warning, automatic: preferences.automatic, canUpdate: Boolean(info.hasUpdate && info.manifest && !reason), canAutoRestart: Boolean(deployment), unsupportedReason: reason || null, deploymentMode: deployment?.mode || 'unmanaged', installationId: deployment?.id || 'unmanaged', latestJob: latest }

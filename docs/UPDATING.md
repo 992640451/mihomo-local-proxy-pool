@@ -22,9 +22,11 @@
 
 Windows 旧版独立更新器使用系统 `tar.exe` 解压。部分 Windows 系统的 tar 存在中文 ZIP 文件名回归问题，可能在停止服务前解压失败，原服务会继续运行；这种情况请按上述完整备份与手动迁移步骤安装新版。新安装自带的更新器使用 .NET ZIP 校验和解压，已有独立更新器不会在业务版本更新途中被替换。
 
-## Docker 首次接入
+## Docker 启动与旧版接入
 
-先更新源码并执行 `npm run docker:update`，确认两个服务正常。在原部署目录执行：
+新安装先运行 `npm run init`，然后运行 `npm run docker:up`。以后继续使用 `npm run docker:up`，它会保留网页更新选中的镜像，启动服务并验证更新器心跳。开发命令 `npm run docker:update` 会用本地源码替换管理器，并默认接入更新器。
+
+**已有 1.4.1 或 1.5.0** 如仅能检查版本，请确认原来的管理器和 Mihomo 正在运行，在原部署目录执行一次下方命令，再刷新页面点击“检查更新”。无需先升级应用。旧容器没有 Docker 控制权限，发布新版本无法从网页替它安装独立服务。
 
 ```text
 npm run updates:setup-docker
@@ -47,7 +49,7 @@ docker compose -p proxy-port-manager -f .local/updater/control/deployment.compos
 docker compose -p proxy-port-manager -f .local/updater/control/deployment.compose.json logs --tail 100 updater
 ```
 
-不要直接用原始 Compose 模板覆盖受管部署：原模板不包含更新后固定的镜像及 updater 配置。`npm run docker:update` 用于源码开发，会保留已登记的更新器接入，并在网页更新尚未完成时拒绝重建。受管生产部署使用网页升级；`docker:watch` 适合尚未接入更新器的源码开发环境。没有接入 updater 时，页面只提示新版本及接入方法。
+不要直接用原始 Compose 模板覆盖受管部署：原模板不包含更新后固定的镜像及 updater 配置。`npm run docker:update` 用于源码开发，会保留已登记的更新器接入，并在网页更新尚未完成时拒绝重建。受管生产部署使用网页升级；`docker:watch` 适合尚未接入更新器的源码开发环境。不需要网页安装时，可在未接入的部署上使用 `docker compose up -d --build` 或 `npm run docker:update -- --no-updater`，只检查版本。
 
 ## 失败与恢复
 

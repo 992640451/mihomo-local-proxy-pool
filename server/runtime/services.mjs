@@ -30,7 +30,7 @@ export async function createServices(config, stores) {
   const buildInfo = readBuildInfo(root)
   const appVersion = buildInfo.version || 'unknown'
   const updateKeys = JSON.parse(readFileSync(path.join(root, 'release', 'update-public-keys.json'), 'utf8'))
-  const updateService = new UpdateService({ directory: updateDirectory, version: appVersion, keys: updateKeys, launch: () => launchPortableWorker(updateDirectory) })
+  const updateService = new UpdateService({ deploymentMode: config.deploymentMode, directory: updateDirectory, version: appVersion, keys: updateKeys, launch: () => launchPortableWorker(updateDirectory) })
   const mutationGate = createMutationGate()
 
   const subscriptionService = subscriptionStore ? new SubscriptionService({

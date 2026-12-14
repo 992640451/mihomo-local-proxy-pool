@@ -11,6 +11,7 @@ import { compareVersions, verifyManifest, UPDATE_REPOSITORY } from '../server/up
 import { readJson, writeJson, inventory, snapshot, restoreSnapshot } from '../server/updates/files.mjs'
 import { UpdateJobs } from '../server/updates/jobs.mjs'
 import { executeUpdate } from '../server/updates/engine.mjs'
+import { UpdateService } from '../server/updates/service.mjs'
 import { UpdateDiscovery } from '../server/updates/discovery.mjs'
 import { registerUpdateRoutes } from '../server/routes/updates.mjs'
 import { checkArchiveNames, PortableAdapter } from '../server/updates/portable.mjs'
@@ -115,6 +116,30 @@ test('version discovery caches requests, respects offline preference and recalcu
   const restarted = new UpdateDiscovery({ directory, version: '1.3.0', keys: fixture.keys, fetcher })
   assert.equal((await restarted.check()).hasUpdate, false); assert.equal(calls, 2)
 })
+test('a Docker installation needs a live worker before it accepts a signed update', async t => {
+  const directory = await temporary(t)
+  const docker = {
+    image: `ghcr.io/${UPDATE_REPOSITORY}@sha256:${'a'.repeat(64)}`,
+    coreImage: `docker.io/metacubex/mihomo@sha256:${'b'.repeat(64)}`,
+  }
+  const { keys, envelope } = signed({ docker, minVersion: '1.4.1', maxVersion: '1.5.0', version: '1.5.1' })
+  const service = new UpdateService({ directory, keys, version: '1.4.1', deploymentMode: 'container' })
+  service.discovery.fetcher = async url => new Response(JSON.stringify(url.includes('/api.github.com/')
+    ? { tag_name: 'v1.5.1', assets: [{ name: 'update-manifest.json' }] } : envelope))
+  const available = await service.status()
+  assert.equal(available.canUpdate, false)
+  assert.match(available.unsupportedReason, /npm run docker:up/)
+  const request = { version: '1.5.1', digest: available.digest, autoRestart: true }
+  await writeJson(path.join(directory, 'deployment.json'), { mode: 'docker', id: 'example' })
+  await writeJson(path.join(directory, 'heartbeat.json'), { protocol: 1, at: Date.now() - 31000 })
+  await assert.rejects(service.submit(request, 'signed-job-123456789'), /更新器未响应/)
+  assert.equal(await service.jobs.latest(), null)
+  await writeJson(path.join(directory, 'heartbeat.json'), { protocol: 1, at: Date.now() })
+  assert.equal((await service.status()).canUpdate, true)
+  assert.equal((await service.submit(request, 'signed-job-123456789')).state, 'queued')
+  assert.equal(verifyManifest(envelope, keys, '1.5.0').manifest.version, '1.5.1')
+})
+
 test('a missing manifest gives update guidance; network failure never claims up-to-date', async t => {
   const directory = await temporary(t)
   const service = new UpdateDiscovery({ directory, version: '1.2.0', keys: {}, fetcher: async () => new Response(JSON.stringify({ tag_name: 'v1.3.0', assets: [] })) })
