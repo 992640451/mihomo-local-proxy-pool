@@ -47,6 +47,7 @@ try {
   const managedFile = path.resolve('.local/updater/control/deployment.compose.json');
   const registration = await readJson(path.resolve('.local/updater/control/deployment.json'));
   const managed = registration ? await readJson(managedFile) : null;
+  if (registration && !managed) throw new Error('更新器登记缺少部署配置，请检查 .local/updater/control');
   let sourceConfig;
   if (managed) {
     if (await readJson(path.resolve('.local/updater/state/pending.json'))) throw new Error('网页更新或恢复任务尚未完成，请完成该任务后再更新开发容器');
@@ -59,6 +60,7 @@ try {
   if (managed) {
     const image = spawnSync('docker', ['image', 'inspect', '--format', '{{.Id}}', sourceConfig.services[service].image], { encoding: 'utf8' });
     if (image.status !== 0 || !/^sha256:[a-f0-9]{64}$/.test(image.stdout?.trim())) throw new Error('无法确认新构建的镜像');
+    if (await readJson(path.resolve('.local/updater/state/pending.json'))) throw new Error('构建期间已开始网页更新，取消重建');
     managed.services[service].image = image.stdout.trim();
     await writeJson(managedFile, managed);
     compose.push('-p', managed.name, '-f', managedFile);
@@ -77,6 +79,11 @@ try {
     service,
   ]);
 
+  if (managed || !process.argv.includes('--no-updater')) {
+    const setup = spawnSync(process.execPath, ['scripts/setup-docker-updater.mjs', '--start'], { stdio: 'inherit' });
+    if (setup.error) throw setup.error;
+    if (setup.status !== 0) throw new Error('独立更新器启动失败，请检查上方信息后重试 npm run docker:up');
+  }
   console.log(`[docker:update] 等待 ${healthUrl}…`);
   const health = await waitForHealth();
   const containerId = runDocker(["ps", "-q", service], { capture: true });

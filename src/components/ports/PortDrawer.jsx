@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Icon, Select } from "./ui.jsx";
-import { RoxyPortBinding } from "./RoxyPortBinding.jsx";
+import { Icon, Select } from "../ui.jsx";
+import { RoxyPortBinding } from "../RoxyPortBinding.jsx";
 import {
   PORT_STRATEGIES,
   changeSelection,
@@ -10,7 +10,7 @@ import {
   proxyName,
   reorderPortNode,
   validatePortDraft,
-} from "../domain.js";
+} from "../../domain.js";
 
 function SelectionBoxIcon({ state = "none", clear = false, size = 16 }) {
   return (

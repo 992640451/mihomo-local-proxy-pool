@@ -4,7 +4,7 @@ import { useObservability, observationRequest } from '../hooks/useObservability.
 import { ObservationHistory, ObservationJob, healthLabel, observationTime } from '../components/ObservationHistory.jsx';
 
 export function NodesPage({ catalog }) {
-  const { data, error, refresh } = useObservability();
+  const { data, error, refresh, coolingDown } = useObservability();
   const [provider, setProvider] = useState(''), [country, setCountry] = useState(''), [query, setQuery] = useState('');
   const [selected, setSelected] = useState([]), [history, setHistory] = useState(null), [actionError, setActionError] = useState(''), [busy, setBusy] = useState(false), [page, setPage] = useState(0);
   const states = new Map(data?.nodes.map(node => [node.id, node]) || []);
@@ -12,7 +12,7 @@ export function NodesPage({ catalog }) {
   const currentPage = Math.min(page, Math.max(0, Math.ceil(nodes.length / 100) - 1));
   const visible = nodes.slice(currentPage * 100, currentPage * 100 + 100);
   const chosen = selected.filter(id => catalog.nodes.some(node => node.id === id));
-  const locked = busy || !data?.supported || !data?.reachable || data?.running || Date.now() < data?.nextAllowedAt;
+  const locked = busy || !data?.supported || !data?.reachable || data?.running || coolingDown;
   const toggle = id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : current.length < 100 ? [...current, id] : current);
   return <div className="page-stack observation-page">
     <PageHead eyebrow="NODE HEALTH" title="节点健康" description="健康状态来自 Mihomo；页面每 5 秒读取状态，不会自动发起测速。测速衡量请求延迟，不代表下载带宽。" />

@@ -38,7 +38,7 @@ test('preparation synchronizes project versions, preserves dependencies/core/his
   const root = await fixture(t)
   const plan = await prepareRelease(root, { bump: 'minor', date: '2026-09-07' })
   assert.equal(plan.version, '1.4.0')
-  assert.deepEqual(plan.policy, { minVersion: '1.2.0', maxVersion: '1.2.0' })
+  assert.deepEqual(plan.policy, { minVersion: '1.2.0', maxVersion: '1.3.0' })
   const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json')))
   assert.equal(lock.packages[''].version, '1.4.0')
   assert.equal(lock.packages['node_modules/example'].version, '1.3.0')
@@ -51,6 +51,22 @@ test('preparation synchronizes project versions, preserves dependencies/core/his
   await validateReleasePlan(root, plan)
   await writeFile(path.join(root, 'release/update-policy.json'), json({ minVersion: '1.3.0', maxVersion: '1.3.0' }))
   await assert.rejects(validateReleasePlan(root, plan), /升级范围/)
+})
+
+test('successive patches include the last release and reject a stale range even when the plan matches', async t => {
+  const root = await fixture(t)
+  const first = await prepareRelease(root, { bump: 'patch' })
+  git(root, 'add', '--', ...RELEASE_FILES)
+  commit(root, '补丁版本')
+  git(root, 'tag', first.tag)
+  await writeFile(path.join(root, 'feature.txt'), 'next')
+  git(root, 'add', '--', 'feature.txt')
+  commit(root, '修复问题')
+  const second = await prepareRelease(root, { bump: 'patch' })
+  assert.deepEqual(second.policy, { minVersion: '1.2.0', maxVersion: '1.3.1' })
+  await validateReleasePlan(root, second)
+  await writeFile(path.join(root, 'release/update-policy.json'), json(first.policy))
+  await assert.rejects(validateReleasePlan(root, { ...second, policy: first.policy }), /升级范围/)
 })
 
 test('preparation requires explicit tested-source choice and refuses dirty trees/existing tags before writes', async t => {

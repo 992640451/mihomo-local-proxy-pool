@@ -132,8 +132,10 @@ On Windows, make sure Docker Desktop is using Linux containers.
 git clone https://github.com/992640451/mihomo-local-proxy-pool.git
 cd mihomo-local-proxy-pool
 npm run init
-docker compose up -d --build
+npm run docker:up
 ```
+
+`npm run docker:up` starts the dashboard, Mihomo and an independent updater. Only the updater mounts the Docker socket, which gives it control over host containers. Repeat this command to keep the version selected in the dashboard. Use `docker compose up -d --build` for check-only mode without socket access.
 
 `npm run init` creates a machine-local `.env`, random secrets, and an administrator password. Save the password shown in your terminal; it is never committed to the repository.
 
@@ -283,15 +285,15 @@ docker compose logs -f --tail=100
 git pull --ff-only
 npm run docker:update
 
-# Stop while keeping data
-docker compose down
+# Stop the managed stack and keep its data
+docker compose -f .local/updater/control/deployment.compose.json stop
 ```
 
 Do not run `docker compose down -v` unless you intend to delete subscriptions, sessions, and port-pool data.
 
 After changing local code, run `npm run docker:update`. It rebuilds and force-recreates only the management service, then waits for a passing health check. The Mihomo container and persistent data are preserved.
 
-For an active development session, keep this running in a separate terminal. **PowerShell / CMD / Bash / Zsh, from the source directory:**
+For development without the updater, keep this running in a separate terminal. **PowerShell / CMD / Bash / Zsh, from the source directory:**
 
 ```text
 npm run docker:watch
@@ -305,7 +307,7 @@ Compose watches application source, server code, dependencies, and container con
 
 ```text
 npm run init -- --reset-password
-docker compose up -d --force-recreate proxy-port-manager
+npm run docker:up
 ```
 
 This resets only administrator credentials and preserves the subscription encryption key.
@@ -366,7 +368,7 @@ No. Docker volumes persist by default. Data is preserved across `docker compose 
 
 ## Development
 
-For in-page update notifications, administrator-triggered upgrades and automatic restart, use the version button at the bottom of the sidebar or Settings. See the [web update guide](docs/UPDATING_EN.md) / [简体中文](docs/UPDATING.md). Docker installations require one-time updater registration.
+For in-page update notifications, administrator-triggered upgrades and automatic restart, use the version button at the bottom of the sidebar or Settings. See the [web update guide](docs/UPDATING_EN.md) / [简体中文](docs/UPDATING.md). Standard portable installations and `npm run docker:up` include the updater. For older Docker installations without a worker, run `npm run updates:setup-docker` once in the original directory.
 
 **Shell: PowerShell / CMD / Bash / Zsh (from the source directory).**
 

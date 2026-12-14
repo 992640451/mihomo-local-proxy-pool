@@ -26,5 +26,14 @@ export function useObservability() {
     poll();
     return () => { stopped = true; abort.abort(); clearTimeout(timer); };
   }, [revision]);
-  return { data, error, refresh };
+  // Wake the page once at the cooldown boundary, not every second for the entire node table.
+  const deadline = data?.nextAllowedAt;
+  const [, wake] = useState(0);
+  useEffect(() => {
+    const delay = deadline - Date.now();
+    if (!(delay > 0)) return;
+    const timer = setTimeout(() => wake(value => value + 1), delay);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  return { data, error, refresh, coolingDown: Date.now() < deadline };
 }

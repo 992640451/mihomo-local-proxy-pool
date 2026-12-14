@@ -4,9 +4,18 @@
 
 本文记录 Proxy Port Manager 的模块边界和兼容性约定，供功能开发、数据库变更和 Pull Request 审查使用。
 
+## 架构速览
+
+这是**模块化单体**：React 管理界面通过 HTTP 调用同一个 Node.js / Express 管理服务，各业务模块共用一个进程；SQLite 保存本地状态，Mihomo 独立负责代理流量。浏览器和管理服务都不转发用户的代理流量。便携版与容器版共用服务入口，不需要为每个模块单独部署。
+
+以修改端口为例：界面在 `PortDrawer` 选择节点，`usePortActions` 发送请求，`server/routes/ports.mjs` 负责校验和调度，内置模式交给 `embeddedCore.mjs`，外部配置模式交给 `mihomoConfig.mjs`。修改策略规则时先看 `shared/portConfig.js`，避免前后端各实现一套。
+
 ## 运行边界
 
-- `server/index.mjs` 只负责创建运行依赖、装配中间件和管理进程生命周期。
+- `server/index.mjs` 暴露启动和停止接口、处理进程信号；仅导入不打开数据库或监听端口。并发启动共用实例，停机完成后可再次启动。
+- `server/runtime/application.mjs` 按顺序打开存储、组装服务和 HTTP 应用、准备核心、监听并启动后台任务。停机先等待 HTTP 请求结束，再停后台任务、关闭数据库；启动失败也会释放已接管的资源。
+- `server/runtime/config.mjs` 解析启动配置和路径，`stores.mjs` 管理 SQLite 连接，`services.mjs` 连接业务服务和核心适配器，`background.mjs` 串行处理维护状态切换。
+- `server/http/app.mjs` 装配中间件和路由。先注册健康检查和登录入口，再要求认证；保留 v1 白名单和 API 404 在前端回退之前的顺序。
 - `server/routes/` 按认证、订阅、端口和系统状态拆分 HTTP 路由。
 - `server/http/` 提供请求上下文和统一响应，不承载业务规则。
 - `server/security/` 提供可复用的安全边界；返回错误、写日志或生成诊断数据前必须先脱敏。
@@ -16,7 +25,8 @@
 - `server/proxySessions.mjs` 与 `server/proxySessionStore.mjs` 维护代理使用会话状态机和持久化游标；`server/browser/` 只负责浏览器适配与加密绑定，不参与节点轮换算法。
 - `server/recovery/` 负责加密备份、恢复差异、签名计划、互斥与失败回滚；`server/audit/`、`server/diagnostics/` 负责脱敏运维信息。
 - `src/api.js` 是浏览器端 API 边界，负责请求发送和错误响应兼容。
-- `src/components/` 保存跨页面通用展示组件，`src/pages/` 保存页面级组件，`src/hooks/` 保存可复用状态逻辑。
+- `src/App.jsx` 负责登录状态、导航和工作区。`src/pages/` 保存页面，`src/components/ports/` 保存端口专用组件，`src/hooks/` 管理请求和状态。退出登录会卸载工作区，刷新目录时取消旧请求。
+- `src/domain.js` 批量关联端口与节点，筛选复用已关联的行。`Clock.jsx` 只通知需要计时的组件，运行时长从最近一次服务端采样起算。
 
 ## 数据库迁移
 

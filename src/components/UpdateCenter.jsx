@@ -89,8 +89,8 @@ export function UpdateCenter({ version }) {
   const working = Boolean(job && ACTIVE.has(job.state));
   async function begin() {
     setBusy(true); setError('');
-    requestKey.current ||= crypto.randomUUID();
     try {
+      requestKey.current ||= crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
       const result = await request('/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey.current }, body: JSON.stringify({ version: info.latestVersion, digest: info.digest, autoRestart: true }) });
       remember(PENDING_KEY, result.id); setJob(result); setTip(false); requestKey.current = null;
     } catch (reason) { setError(reason.message); }
@@ -130,7 +130,7 @@ export function UpdateCenter({ version }) {
           </div>}
           {!working && info?.hasUpdate && info.notes && <details className="update-notes" open><summary>更新内容</summary><pre>{info.notes}</pre></details>}
           {info?.warning && <p className="update-warning" role="status">暂时无法检查更新：{info.warning}</p>}
-          {!working && info?.unsupportedReason && info.hasUpdate && <p className="update-warning">{info.unsupportedReason}</p>}
+          {!working && !info?.warning && info?.unsupportedReason && info.hasUpdate && <p className="update-warning">{info.unsupportedReason}</p>}
           {!working && info?.hasUpdate && info.canUpdate && <p className="update-impact">更新前自动备份订阅、端口池、账号密钥和设置。安装时服务会短暂停止，代理连接可能中断；完成后自动重启并重新连接此页面。</p>}
           {job && <div className={`update-job ${job.state === 'succeeded' ? 'success' : ''}`} aria-live="polite">
             <strong>{offline ? '服务正在重启或暂时无法连接，正在等待恢复…' : job.message}</strong>

@@ -8,7 +8,6 @@ import {
   House,
   LinkSimple,
   Moon,
-  PlugsConnected,
   SignOut,
   SlidersHorizontal,
   Stack,
@@ -26,6 +25,9 @@ import { UpdateCenter } from "./components/UpdateCenter.jsx";
 import { NodesPage } from "./pages/NodesPage.jsx";
 import { ObservabilityPage } from "./pages/ObservabilityPage.jsx";
 import { DevicesPage } from "./pages/DevicesPage.jsx";
+import { BrandMark } from "./components/BrandMark.jsx";
+import { Clock } from "./components/Clock.jsx";
+import { LoginScreen } from "./pages/LoginScreen.jsx";
 import { restoreListeners } from "./domain.js";
 
 const mainNavigation = [
@@ -67,133 +69,21 @@ function Appearance() {
   );
 }
 
-function BrandMark() {
-  return (
-    <span className="app-logo">
-      <PlugsConnected weight="bold" size={23} />
-    </span>
-  );
-}
-
-function LoginScreen({ onLogin }) {
-  const [username, setUsername] = useState(""),
-    [password, setPassword] = useState(""),
-    [remember, setRemember] = useState(true),
-    [error, setError] = useState(""),
-    [submitting, setSubmitting] = useState(false);
-  const submit = async (event) => {
-    event.preventDefault();
-    setSubmitting(true);
-    setError("");
-    try {
-      const response = await apiFetch("/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password, remember }),
-      });
-      if (!response.ok)
-        throw new Error(response.status === 429 ? "尝试次数过多，请稍后再试" : "账号或密码不正确");
-      onLogin();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-  return (
-    <main className="login-screen">
-      <section className="login-card">
-        <div className="login-brand">
-          <BrandMark />
-          <div>
-            <span className="eyebrow">SECURE ACCESS</span>
-            <h1>代理端口管理</h1>
-          </div>
-        </div>
-        <p>使用启动管理器时提供的账号和密码登录。</p>
-        <form onSubmit={submit}>
-          <label className="login-field">
-            <span>账号</span>
-            <input
-              autoFocus
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-            />
-          </label>
-          <label className="login-field">
-            <span>密码</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </label>
-          <label className="remember-row">
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            <span className="remember-check">
-              <Icon name="check" size={12} />
-            </span>
-            <span>
-              <strong>保持登录</strong>
-              <small>在此设备上保持登录 30 天</small>
-            </span>
-          </label>
-          {error && <div className="login-error">{error}</div>}
-          <button className="button primary login-submit" disabled={submitting}>
-            {submitting ? "校验中…" : "登录"}
-          </button>
-        </form>
-        <small>可随时退出登录，管理器不会保存你的明文密码。</small>
-      </section>
-    </main>
-  );
-}
-
 export default function App() {
-  const [authenticated, setAuthenticated] = useState(null);
-  const { loading, catalog, runtime, error, refresh } = useCatalog(authenticated === true);
-  const [active, setActive] = useState(() => {
-    const page = new URLSearchParams(location.search).get("page");
-    return pages.some(([id]) => id === page) ? page : "overview";
-  });
-  const [advanced, setAdvanced] = useState(tools.some(([id]) => id === active));
-  const [destination, setDestination] = useState({});
-  const [ports, setPorts] = useState([]);
-  const [refreshSeconds, setRefreshSecondsState] = useState(() =>
-    Number(localStorage.getItem("ppm:refreshSeconds") || 0),
-  );
-  const [tick, setTick] = useState(0);
-  const navigate = (page, options = {}) => {
-    setDestination(options);
-    setActive(page);
-    const url = new URL(location.href);
-    url.searchParams.set("page", page);
-    history.replaceState(null, "", url);
-    window.scrollTo(0, 0);
-  };
+  const [authenticated, setAuthenticated] = useState(null),
+    [active, setActive] = useState(() => {
+      const page = new URLSearchParams(window.location.search).get("page");
+      return pages.some(([id]) => id === page) ? page : "overview";
+    });
   useEffect(() => {
-    const page = authenticated === false ? "登录" : pages.find(([id]) => id === active)?.[1];
-    document.title = page + " · 代理端口管理";
+    const page =
+      authenticated === false
+        ? "登录"
+        : authenticated === true
+          ? pages.find(([id]) => id === active)?.[1]
+          : null;
+    document.title = `${page ? `${page} · ` : ""}代理端口管理 · Proxy Port Manager`;
   }, [active, authenticated]);
-  useEffect(() => {
-    if (catalog) {
-      setPorts((previous) => restoreListeners(catalog.listeners || [], previous));
-      setTick(0);
-    }
-  }, [catalog]);
-  useEffect(() => {
-    if (!refreshSeconds) return;
-    const id = setInterval(refresh, refreshSeconds * 1000);
-    return () => clearInterval(id);
-  }, [refreshSeconds, refresh]);
-  useEffect(() => {
-    const id = setInterval(() => setTick((v) => v + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
   useEffect(() => {
     let live = true;
     apiFetch("/auth/session")
@@ -208,23 +98,15 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    const logout = () => {
-      setAuthenticated(false);
-      setPorts([]);
-    };
+    const logout = () => setAuthenticated(false);
     window.addEventListener("ppm:unauthorized", logout);
     return () => window.removeEventListener("ppm:unauthorized", logout);
   }, []);
-  const setRefreshSeconds = (v) => {
-    setRefreshSecondsState(v);
-    localStorage.setItem("ppm:refreshSeconds", String(v));
-  };
   const logout = async () => {
     try {
       await apiFetch("/auth/logout", { method: "POST" });
     } finally {
       setAuthenticated(false);
-      setPorts([]);
     }
   };
   if (authenticated === null)
@@ -239,6 +121,41 @@ export default function App() {
       </div>
     );
   if (!authenticated) return <LoginScreen onLogin={() => setAuthenticated(true)} />;
+  return (
+    <Clock>
+      <Workspace active={active} setActive={setActive} logout={logout} />
+    </Clock>
+  );
+}
+
+function Workspace({ active, setActive, logout }) {
+  const { loading, catalog, runtime, error, refresh } = useCatalog();
+  const [advanced, setAdvanced] = useState(tools.some(([id]) => id === active));
+  const [destination, setDestination] = useState({});
+  const navigate = (page, options = {}) => {
+    setDestination(options);
+    setActive(page);
+    const url = new URL(location.href);
+    url.searchParams.set("page", page);
+    history.replaceState(null, "", url);
+    window.scrollTo(0, 0);
+  };
+  const [ports, setPorts] = useState([]);
+  const [refreshSeconds, setRefreshSecondsState] = useState(() =>
+    Number(localStorage.getItem("ppm:refreshSeconds") || 0),
+  );
+  useEffect(() => {
+    if (catalog) setPorts((previous) => restoreListeners(catalog.listeners || [], previous));
+  }, [catalog]);
+  useEffect(() => {
+    if (!refreshSeconds) return;
+    const id = setInterval(refresh, refreshSeconds * 1000);
+    return () => clearInterval(id);
+  }, [refreshSeconds, refresh]);
+  const setRefreshSeconds = (v) => {
+    setRefreshSecondsState(v);
+    localStorage.setItem("ppm:refreshSeconds", String(v));
+  };
   if (loading && !catalog)
     return (
       <div className="loading-screen">
@@ -260,10 +177,6 @@ export default function App() {
         </button>
       </div>
     );
-  const liveRuntime = {
-    ...runtime,
-    processUptimeSeconds: (runtime?.processUptimeSeconds || 0) + tick,
-  };
   const library = active === "nodes" || active === "subscriptions";
   const navigationButton = ([id, label, Symbol]) => {
     const current = active === id || (id === "subscriptions" && library);
@@ -324,7 +237,7 @@ export default function App() {
             home={active === "overview"}
             {...{ ports, setPorts, catalog, navigate }}
             openCreate={destination.create}
-            runtime={liveRuntime}
+            runtime={runtime}
           />
         )}
         {active === "subscriptions" && (
@@ -341,7 +254,7 @@ export default function App() {
         {active === "settings" && (
           <SettingsPage
             initialSection={destination.section}
-            runtime={liveRuntime}
+            runtime={runtime}
             refreshSeconds={refreshSeconds}
             setRefreshSeconds={setRefreshSeconds}
             onRecovered={async () => {

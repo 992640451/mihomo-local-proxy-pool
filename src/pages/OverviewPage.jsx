@@ -8,7 +8,7 @@ import {
   Plus,
   Stack,
 } from "@phosphor-icons/react";
-import { formatDuration } from "../components/ui.jsx";
+import { ProcessUptime } from "../components/Clock.jsx";
 
 export function OverviewPage({ ports, nodes, providers, countries, create, navigate, runtime }) {
   const ready = nodes.length > 0;
@@ -102,7 +102,7 @@ export function OverviewPage({ ports, nodes, providers, countries, create, navig
                   </div>
                 ))}
                 <small>
-                  服务已运行 {formatDuration(runtime.processUptimeSeconds)} · {runtime.platform}
+                  服务已运行 <ProcessUptime runtime={runtime} /> · {runtime.platform}
                 </small>
               </div>
             </details>

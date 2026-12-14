@@ -1,123 +1,30 @@
-import { useCallback, useEffect, useState } from "react";
-import { apiErrorMessage, apiFetch } from "../api.js";
+import { useSubscriptions } from "../hooks/useSubscriptions.js";
 import { Icon, PageHead, Select } from "../components/ui.jsx";
 
 export function SubscriptionsPage({ catalog, refresh, createProxy }) {
-  const [items, setItems] = useState([]),
-    [mode, setMode] = useState("url"),
-    [form, setForm] = useState({
-      name: "",
-      url: "",
-      content: "",
-      priority: 0,
-      refreshIntervalSeconds: 3600,
-    }),
-    [busy, setBusy] = useState(""),
-    [message, setMessage] = useState(""),
-    [preview, setPreview] = useState(null),
-    [editing, setEditing] = useState(null);
-  const [imported, setImported] = useState(false);
-  const hasInput = !!(mode === "url" ? form.url : form.content).trim();
-  let index = 1;
-  while (items.some((item) => item.name === "订阅 " + index)) index++;
-  const suggestedName = "订阅 " + index;
-  const load = useCallback(async () => {
-    const response = await apiFetch("/subscriptions");
-    const data = await response.json();
-    if (!response.ok) throw new Error(apiErrorMessage(data, "订阅列表读取失败"));
-    setItems(data.subscriptions || []);
-  }, []);
-  useEffect(() => {
-    load().catch((error) => setMessage(error.message));
-  }, [load]);
-  const run = async (key, action) => {
-    setBusy(key);
-    setMessage("");
-    setImported(false);
-    try {
-      await action();
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      await Promise.allSettled([load(), refresh()]);
-      setBusy("");
-    }
-  };
-  const request = async (path, options) => {
-    const response = await apiFetch(path, options),
-      data = response.status === 204 ? null : await response.json();
-    if (!response.ok) throw new Error(apiErrorMessage(data));
-    return data;
-  };
-  const body = () => ({
-    name: form.name.trim() || suggestedName,
-    priority: Number(form.priority),
-    refreshIntervalSeconds: Number(form.refreshIntervalSeconds),
-    ...(mode === "url" ? { url: form.url.trim() } : { content: form.content }),
-  });
-  const doPreview = () =>
-    run("preview", async () =>
-      setPreview(
-        await request("/subscriptions/preview", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body()),
-        }),
-      ),
-    );
-  const create = () =>
-    run("create", async () => {
-      await request("/subscriptions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body()),
-      });
-      setImported(true);
-      setForm({
-        name: "",
-        url: "",
-        content: "",
-        priority: 0,
-        refreshIntervalSeconds: 3600,
-      });
-      setPreview(null);
-    });
-  const openSettings = (item) =>
-    setEditing({
-      id: item.id,
-      sourceType: item.sourceType,
-      name: item.name,
-      priority: item.priority || 0,
-      enabled: item.enabled,
-      refreshIntervalSeconds: item.refreshIntervalSeconds,
-      url: "",
-      maskedUrl: item.url,
-    });
-  const saveSettings = async (event) => {
-    event.preventDefault();
-    setBusy(`edit-${editing.id}`);
-    setMessage("");
-    try {
-      const patch = {
-        name: editing.name,
-        priority: Number(editing.priority),
-        enabled: editing.enabled,
-        refreshIntervalSeconds: Number(editing.refreshIntervalSeconds),
-      };
-      if (editing.sourceType === "url" && editing.url.trim()) patch.url = editing.url.trim();
-      await request(`/subscriptions/${editing.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      setEditing(null);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      await Promise.allSettled([load(), refresh()]);
-      setBusy("");
-    }
-  };
+  const {
+    imported,
+    hasInput,
+    suggestedName,
+    items,
+    mode,
+    setMode,
+    form,
+    setForm,
+    busy,
+    message,
+    preview,
+    setPreview,
+    editing,
+    setEditing,
+    doPreview,
+    create,
+    openSettings,
+    saveSettings,
+    refreshAll,
+    refreshOne,
+    remove,
+  } = useSubscriptions(refresh);
   const formatTime = (value) =>
     value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未成功";
   return (
@@ -128,11 +35,7 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
         description="从服务商复制订阅链接，或直接粘贴 Mihomo / Clash 配置。"
         action={
           items.some((item) => item.sourceType === "url") && (
-            <button
-              className="button ghost"
-              disabled={Boolean(busy)}
-              onClick={() => run("all", () => request("/subscriptions/refresh-all", { method: "POST" }))}
-            >
+            <button className="button ghost" disabled={Boolean(busy)} onClick={refreshAll}>
               <Icon name="refresh" />
               {busy === "all" ? "刷新中…" : "刷新全部"}
             </button>
@@ -286,13 +189,7 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
               <button
                 className="button ghost"
                 disabled={Boolean(busy) || item.sourceType !== "url"}
-                onClick={() =>
-                  run(`refresh-${item.id}`, () =>
-                    request(`/subscriptions/${item.id}/refresh`, {
-                      method: "POST",
-                    }),
-                  )
-                }
+                onClick={() => refreshOne(item.id)}
               >
                 {busy === `refresh-${item.id}` ? "刷新中…" : "刷新"}
               </button>
@@ -300,12 +197,7 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
                 className="button danger"
                 disabled={Boolean(busy)}
                 onClick={() => {
-                  if (window.confirm(`确定删除订阅“${item.name}”吗？`))
-                    run(`delete-${item.id}`, () =>
-                      request(`/subscriptions/${item.id}`, {
-                        method: "DELETE",
-                      }),
-                    );
+                  if (window.confirm(`确定删除订阅“${item.name}”吗？`)) remove(item.id);
                 }}
               >
                 删除

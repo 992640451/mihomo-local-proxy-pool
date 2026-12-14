@@ -22,9 +22,11 @@ Custom databases or key files outside the registered data directory, and overlap
 
 Older Windows updaters extract with the system `tar.exe`. Some Windows builds have a regression reading Unicode ZIP filenames; extraction can fail before service shutdown, leaving the old service running. In that case, use the full backup and manual migration procedure above. Newly installed updaters validate and extract ZIPs with .NET; an already enrolled independent updater is not replaced during an application update.
 
-## Docker enrollment
+## Docker startup and existing installations
 
-Update the source and run `npm run docker:update`. With both original services healthy, run this from the existing deployment directory:
+For new installations run `npm run init` and then `npm run docker:up`. Repeat `npm run docker:up` to start the selected images and verify the updater heartbeat. The development command `npm run docker:update` replaces the manager with a local source build and also enables the updater by default.
+
+**Existing 1.4.1 or 1.5.0 installations** that can only check for updates can run the following command once in the original directory with both services running. Refresh the page and check again. The existing dashboard has no Docker access to install a worker by itself. No application upgrade is needed first.
 
 ```text
 npm run updates:setup-docker
@@ -47,7 +49,7 @@ docker compose -p proxy-port-manager -f .local/updater/control/deployment.compos
 docker compose -p proxy-port-manager -f .local/updater/control/deployment.compose.json logs --tail 100 updater
 ```
 
-Do not overwrite this deployment with the original Compose template, which lacks the updater enrollment and selected image digests. `npm run docker:update` supports source development while preserving enrollment and refuses recreation during pending web updates. Managed production deployments use web updates; `docker:watch` is intended for source development before updater enrollment. Without enrollment, the page provides release information and enrollment guidance.
+Do not overwrite this deployment with the original Compose template, which lacks the updater enrollment and selected image digests. `npm run docker:update` supports source development while preserving enrollment and refuses recreation during pending web updates. Managed production deployments use web updates; `docker:watch` is intended for source development before updater enrollment. For check-only mode without a worker, use `docker compose up -d --build` or `npm run docker:update -- --no-updater` on an unmanaged installation.
 
 ## Failures and recovery
 

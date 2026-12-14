@@ -30,6 +30,15 @@ export function validatePolicy(policy, target) {
   }
 }
 
+// Preserve support for existing installations while including the release
+// users are currently running. A migration can narrow this to one version.
+function upgradePolicy(previous, current, selection) {
+  validatePolicy(previous, current)
+  if (selection === 'preserve') return { minVersion: previous.minVersion, maxVersion: current }
+  if (selection === 'current-tested') return { minVersion: current, maxVersion: current }
+  throw new Error('未知的升级兼容策略')
+}
+
 export function promoteChangelog(content, language, version, date, commits) {
   const text = content.replaceAll('\r\n', '\n')
   const label = language === 'zh' ? '未发布' : 'Unreleased'
@@ -67,9 +76,7 @@ export async function prepareRelease(root, { bump, upgrade = 'preserve', date = 
   if (compose.errors.length) throw new Error('Compose 无法解析')
   if (compose.getIn(['services', 'proxy-port-manager', 'image']) !== `proxy-port-manager:${previousVersion}`) throw new Error('Compose 应用镜像与现有版本不一致')
   compose.setIn(['services', 'proxy-port-manager', 'image'], `proxy-port-manager:${version}`)
-  let policy = JSON.parse(await read('release/update-policy.json'))
-  if (upgrade === 'current-tested') policy = { minVersion: previousVersion, maxVersion: previousVersion }
-  else if (upgrade !== 'preserve') throw new Error('未知的升级兼容策略')
+  const policy = upgradePolicy(JSON.parse(await read('release/update-policy.json')), previousVersion, upgrade)
   validatePolicy(policy, version)
   pkg.version = lock.version = lock.packages[''].version = version
   const plan = { schemaVersion: 1, previousVersion, version, tag, baseSha, bump, upgrade, policy }
@@ -94,9 +101,9 @@ export async function validateReleasePlan(root, plan) {
   const compose = YAML.parse(await readFile(path.join(root, 'compose.yaml'), 'utf8'))
   if (compose.services?.['proxy-port-manager']?.image !== `proxy-port-manager:${plan.version}`) throw new Error('Compose 应用镜像版本不一致')
   validatePolicy(policy, plan.version)
-  if (!['preserve', 'current-tested'].includes(plan.upgrade) || policy.minVersion !== plan.policy?.minVersion || policy.maxVersion !== plan.policy?.maxVersion) throw new Error('升级范围与发布计划不一致')
+  if (policy.minVersion !== plan.policy?.minVersion || policy.maxVersion !== plan.policy?.maxVersion) throw new Error('升级范围与发布计划不一致')
   const originalPolicy = JSON.parse(git(root, 'show', `${plan.baseSha}:release/update-policy.json`))
-  const expectedPolicy = plan.upgrade === 'current-tested' ? { minVersion: plan.previousVersion, maxVersion: plan.previousVersion } : originalPolicy
+  const expectedPolicy = upgradePolicy(originalPolicy, plan.previousVersion, plan.upgrade)
   if (policy.minVersion !== expectedPolicy.minVersion || policy.maxVersion !== expectedPolicy.maxVersion) throw new Error('升级范围未经本次发布选择确认')
   if (JSON.parse(git(root, 'show', `${plan.baseSha}:package.json`)).version !== plan.previousVersion) throw new Error('发布基线版本不一致')
   git(root, 'merge-base', '--is-ancestor', plan.baseSha, 'HEAD')

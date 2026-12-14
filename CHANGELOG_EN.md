@@ -6,6 +6,38 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+### From subscription to working proxy
+
+- The home page guides you through importing a subscription, creating a proxy and copying its address. Select one node for a fixed route or several for automatic failover. Ports are assigned automatically, with protocol and routing options under advanced settings.
+- Test the listener and outbound connection together in My Proxies. New proxies default to testing after save, which contacts an external IP lookup service through the proxy. Clear the checkbox to opt out. Mixed ports offer both HTTP and SOCKS5 addresses.
+- Five main navigation items keep common actions in reach. Monitoring and activity logs are under advanced tools. The interface adapts to narrow screens and supports light, dark and system themes.
+- Windows launchers retain the managed Docker startup flow and also support portable installations. Installations with in-app updates enabled can upgrade directly from v1.4.1 through v1.5.1.
+
+## [1.5.1] - 2026-12-14
+
+### In-app updates
+
+- Standard portable packages and Docker deployments started with `npm run docker:up` can install and restart from the version dialog. The updater backs up data and verifies the new version, storage and listeners after restart.
+- Direct updates from v1.4.1 and v1.5.0 are supported. If an older Docker installation can only check for updates, run `npm run updates:setup-docker` once in the original directory and refresh the page. Only the updater needs Docker socket access.
+- Starting a managed deployment with `npm run docker:up` retains the selected version. Release preparation now includes the preceding stable version by default.
+
+## [1.5.0] - 2026-12-12
+
+### Port management and interface
+
+- Index nodes once per port list and reuse matched nodes when filtering. Uptime and check timestamps now update without recalculating the entire port list every second.
+- Cancel a pending catalog request on refresh so stale results cannot overwrite new configuration. Signing out clears the workspace.
+
+### Service reliability
+
+- Concurrent starts share a single service instance. Failed startup releases open databases, and the service can restart in the same process after shutdown.
+- Serialize maintenance transitions so subscription refresh, observability and device monitoring finish stopping before they resume.
+
+### Upgrading
+
+- Direct web updates support v1.4.1 as the source version. For older installations, follow the upgrade guide to update to v1.4.1 first.
+- The database schema, API v1 and deployment methods are unchanged.
+
 ## [1.4.1] - 2026-12-10
 
 ### Maintenance

@@ -212,8 +212,8 @@ async function persist(source, state, options, shouldReload) {
   return { definitions, config, ...reload }
 }
 
-export function isEmbeddedCoreEnabled() {
-  return String(process.env.EMBEDDED_CORE_ENABLED || '').trim().toLowerCase() === 'true'
+export function isEmbeddedCoreEnabled(env = process.env) {
+  return String(env.EMBEDDED_CORE_ENABLED || '').trim().toLowerCase() === 'true'
 }
 
 export async function ensureEmbeddedCore(source, rawOptions = {}) {

@@ -4,9 +4,18 @@
 
 This document records module boundaries and compatibility rules for feature development, database changes and pull-request reviews.
 
+## Architecture at a glance
+
+This is a **modular monolith**. A React UI talks to one Node.js / Express management service over HTTP. Its modules run in one process and persist local state in SQLite. Mihomo handles proxy traffic separately. Portable and container deployments use the same service entry point.
+
+For a port edit, `PortDrawer` collects the node selection, `usePortActions` sends the request, and `server/routes/ports.mjs` dispatches to `embeddedCore.mjs` or `mihomoConfig.mjs`. Start with `shared/portConfig.js` for strategy rules shared by the UI and the server.
+
 ## Runtime boundaries
 
-- `server/index.mjs` creates runtime dependencies, wires middleware and manages process lifecycle.
+- `server/index.mjs` owns process signals and the shared start/stop API. Importing it opens no databases or sockets. Concurrent starts share one instance; a completed shutdown permits a new start.
+- `server/runtime/application.mjs` opens stores, composes services and HTTP, prepares the core, listens and starts background work. Shutdown drains HTTP before stopping jobs and closing databases. Startup failures release acquired resources as well.
+- In `server/runtime/`, `config.mjs` resolves startup settings and paths, `stores.mjs` owns SQLite handles, `services.mjs` wires domain services to adapters, and `background.mjs` serializes maintenance transitions.
+- `server/http/app.mjs` registers middleware and routes. Health and sign-in precede authentication; preserve the v1 allowlist and register API 404s before the UI fallback.
 - `server/routes/` separates HTTP routes by authentication, subscriptions, ports and system state.
 - `server/http/` provides request context and consistent responses, not business rules.
 - `server/security/` provides reusable security boundaries. Redact before returning errors, writing logs or exporting diagnostics.
@@ -16,7 +25,8 @@ This document records module boundaries and compatibility rules for feature deve
 - `server/proxySessions.mjs` and `server/proxySessionStore.mjs` own the proxy-use state machine and persistent cursor. `server/browser/` owns browser adapters and encrypted bindings, not node-rotation decisions.
 - `server/recovery/` handles encrypted backups, diffs, signed plans, exclusion and rollback. `server/audit/` and `server/diagnostics/` handle redacted operational information.
 - `src/api.js` is the browser API boundary for requests and error-response compatibility.
-- `src/components/` holds shared UI, `src/pages/` page-level components, and `src/hooks/` reusable state logic.
+- `src/App.jsx` owns authentication, navigation and the workspace. Pages live in `src/pages/`, port-specific components in `src/components/ports/`, and state and request logic in `src/hooks/`. Logout unmounts the workspace and a new catalog request cancels the previous one.
+- `src/domain.js` indexes nodes once per batch and reuses enriched rows when filtering. `Clock.jsx` updates only time consumers and computes uptime from the latest server sample.
 
 ## Database migrations
 

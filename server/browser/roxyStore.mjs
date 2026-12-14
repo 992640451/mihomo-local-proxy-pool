@@ -37,10 +37,10 @@ const migrations = [{
 
 export class RoxyIntegrationStore {
   constructor({ filename = ':memory:', masterKey }) {
+    this.box = new SecretBox(masterKey)
     const migrated = openMigratedDatabase({ filename, name: 'Roxy 浏览器接入', migrations })
     this.db = migrated.db
     this.schemaVersion = migrated.version
-    this.box = new SecretBox(masterKey)
   }
 
   config({ secrets = false } = {}) {
