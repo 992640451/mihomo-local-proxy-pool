@@ -10,6 +10,7 @@ async function jsonRequest(path, options) {
 function pairValue(item) { return `${item.workspaceId}::${item.projectId || ''}` }
 
 export function RoxyPortBinding({ port, value, onChange }) {
+  const [reload, setReload] = useState(0)
   const [config, setConfig] = useState(null), [workspaces, setWorkspaces] = useState([]), [windows, setWindows] = useState([]),
     [pair, setPair] = useState(''), [loading, setLoading] = useState(true), [windowsBusy, setWindowsBusy] = useState(false),
     [error, setError] = useState(''), [manual, setManual] = useState({ workspaceId: '', projectId: '', dirId: '', windowName: '' })
@@ -40,7 +41,7 @@ export function RoxyPortBinding({ port, value, onChange }) {
       finally { if (!controller.signal.aborted) setLoading(false) }
     })()
     return () => controller.abort()
-  }, [port])
+  }, [port, reload])
 
   useEffect(() => {
     if (!selectedWorkspace) { setWindows([]); return undefined }
@@ -76,7 +77,11 @@ export function RoxyPortBinding({ port, value, onChange }) {
 
   return <section className="drawer-section roxy-binding-section">
     <div className="section-title"><div><span className="eyebrow">BROWSER BINDING</span><h3>Roxy 浏览器窗口</h3></div>{value?.dirId && <span className="settings-status connected">已选择</span>}</div>
-    {loading ? <small>正在读取 Roxy 接入配置…</small> : !config?.configured ? <div className="node-warning-panel"><strong>尚未连接 Roxy</strong><p>请先到“系统设置 → 浏览器接入”填写 API Key并完成连接。</p></div> : <>
+    {loading ? <small>正在读取 Roxy 接入配置…</small> : !config?.configured ? <div className="node-warning-panel">
+      <strong>尚未连接 Roxy</strong>
+      <p>请前往「<a href="?page=devices&section=browser" target="_blank" rel="noopener">设备接入 → 浏览器</a>」填写 API 端口和 API Key。连接后，回到这里重新读取配置。</p>
+      <button type="button" className="action-btn" onClick={() => setReload(value => value + 1)}>重新读取配置</button>
+    </div> : <>
       <label className="field wide"><span>团队 / 项目</span><select value={pair} onChange={event => { setPair(event.target.value); onChange(null) }}>
         <option value="">不绑定 Roxy 窗口</option>
         {workspaces.map(item => <option key={pairValue(item)} value={pairValue(item)}>{item.workspaceName}{item.projectName ? ` / ${item.projectName}` : ''}</option>)}

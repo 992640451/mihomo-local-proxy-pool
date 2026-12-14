@@ -4,9 +4,13 @@ Use one proxy port per browser profile. Select **会话轮换** (session rotatio
 
 This feature requires the managed embedded Mihomo deployment (Docker or portable). Existing connection-based round robin keeps its behavior. Sessions survive application/core restarts; interrupted transitions require ending the old session before starting again. Scheduled port probes skip session ports. Manual verification requires an active session and does not rotate it.
 
+## Configure a regular browser manually
+
+Under **Device access → Browser**, select an enabled proxy without session rotation and copy its address into a proxy extension or system proxy settings. Mixed ports offer HTTP and SOCKS5. For rotation on launch, use the CLI launcher below.
+
 ## Launch Roxy from the web UI
 
-Enable Roxy's local API, then open **Settings → Browser integrations** in the manager. Enter the API port (default `50000`) and API Key, and select **Test and connect**. Edit a session-rotation port and select the Roxy team, project, and window from the discovered lists. IDs are stored internally; manual ID fields are only a fallback when discovery is unavailable.
+Enable Roxy's local API, then open **Device access → Browser (设备接入 → 浏览器)** in the manager. Enter the API port (default `50000`) and API Key, and select **Test and connect**. Edit a session-rotation port and select the Roxy team, project, and window from the discovered lists. IDs are stored internally; manual ID fields are only a fallback when discovery is unavailable.
 
 With proxy synchronization enabled, the manager updates the selected window to use `127.0.0.1:<port>`. The port card then offers **Launch Roxy**. It pins the node before changing the proxy and opening the window, monitors `browser/connection_info`, and ends the session after the window closes. Docker deployments translate the local endpoint to `host.docker.internal` automatically. Roxy and the manager must run on the same computer.
 

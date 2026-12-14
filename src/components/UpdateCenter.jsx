@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiErrorMessage, apiFetch } from '../api.js';
+import { releaseState, successNoticeRemaining, supersededUpdate } from '../updateStatus.js';
 
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const recalled = key => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -14,6 +15,31 @@ async function request(path, options) {
   return payload;
 }
 
+function VersionSummary({ info, versionLabel }) {
+  const state = releaseState(info);
+  if (state === 'unknown') return <div className="update-current-version">
+    <small>当前版本</small><strong>{versionLabel}</strong>
+    {!info?.warning && <p>尚未确认最新正式版本</p>}
+  </div>;
+
+  const available = state === 'available';
+  return <div role="status">
+    <div className="update-version-row">
+      <div><small>当前版本</small><strong>{versionLabel}</strong></div>
+      {available && <span aria-hidden="true">→</span>}
+      <div><small>{available ? '可用新版本' : '最新正式版'}</small><strong>v{info.latestVersion}</strong></div>
+    </div>
+    {available ? info.publishedAt && <p className="update-muted">发布于 {new Date(info.publishedAt).toLocaleDateString()}</p> :
+      <div className="update-current-state">
+        <span className="update-current-mark" aria-hidden="true">✓</span>
+        <div>
+          <strong>{state === 'ahead' ? '当前版本领先，无需更新' : '已是最新版本'}</strong>
+          {info.publishedAt && <p>最新正式版发布于 {new Date(info.publishedAt).toLocaleDateString()}</p>}
+        </div>
+      </div>}
+  </div>;
+}
+
 export function UpdateCenter({ version }) {
   const [info, setInfo] = useState(null), [job, setJob] = useState(null), [open, setOpen] = useState(false),
     [tip, setTip] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''),
@@ -23,10 +49,9 @@ export function UpdateCenter({ version }) {
     const result = await request(force ? '/check' : '', force ? { method: 'POST' } : undefined);
     if (!alive.current) return;
     setInfo(result); setError('');
-    if (result.latestJob) {
-      setJob(result.latestJob);
-      if (ACTIVE.has(result.latestJob.state)) remember(PENDING_KEY, result.latestJob.id);
-    }
+    setJob(result.latestJob || null);
+    if (ACTIVE.has(result.latestJob?.state)) remember(PENDING_KEY, result.latestJob.id);
+    if (!result.hasUpdate || result.warning) setTip(false);
     const key = `ppm:update:seen:${result.installationId}:${result.latestVersion}`;
     const ignored = recalled(`ppm:update:ignored:${result.installationId}`) === result.latestVersion;
     if (result.hasUpdate && !result.warning && !ignored && Date.now() - Number(recalled(key) || 0) > 86400000) {
@@ -65,8 +90,13 @@ export function UpdateCenter({ version }) {
         if (result.terminal) {
           if (result.state === 'succeeded') {
             const response = await apiFetch('/runtime'), runtime = await response.json();
-            if (!response.ok || runtime.appVersion !== result.targetVersion || runtime.buildInfo?.revision !== result.actualRevision) throw new Error('正在等待目标版本就绪');
             if (!live) return;
+            if (response.ok && supersededUpdate(result, runtime.appVersion)) {
+              remember(PENDING_KEY, '');
+              setJob(current => current?.id === result.id ? null : current);
+              return;
+            }
+            if (!response.ok || runtime.appVersion !== result.targetVersion || runtime.buildInfo?.revision !== result.actualRevision) throw new Error('正在等待目标版本就绪');
             remember(PENDING_KEY, '');
             const key = `ppm:update:reloaded:${result.id}`;
             if (!recalled(key)) { remember(key, '1'); window.location.reload(); return; }
@@ -99,17 +129,25 @@ export function UpdateCenter({ version }) {
   const seconds = Math.max(0, Math.ceil(((job?.restartAt || 0) - now) / 1000));
   const currentVersion = info?.currentVersion || version;
   const versionLabel = currentVersion ? `v${currentVersion}` : '版本加载中';
-  const upToDate = Boolean(info?.latestVersion && currentVersion === info.latestVersion && !info.hasUpdate && !info.warning);
+  const success = job?.state === 'succeeded';
+  const showSuccess = successNoticeRemaining(job, currentVersion, Date.now()) > 0 &&
+    recalled(`ppm:update:dismissed:${job.id}`) !== '1';
+  useEffect(() => {
+    const remaining = successNoticeRemaining(job, currentVersion, Date.now());
+    if (!remaining) return;
+    const timer = setTimeout(() => setJob(current => current === job ? null : current), remaining);
+    return () => clearTimeout(timer);
+  }, [job, currentVersion]);
   return <div className="update-center">
     <button ref={trigger} className={`update-version-button${info?.hasUpdate ? ' has-update' : ''}`} onClick={() => { setOpen(true); setTip(false); refresh().catch(reason => setError(reason.message)); }} aria-label={`版本更新，当前${versionLabel}`} aria-haspopup="dialog" aria-expanded={open} title={`${versionLabel} · ${working ? '正在更新' : info?.hasUpdate ? '发现新版本，点击查看' : '点击检查更新'}`}>
       <span className="update-version-copy"><span className="update-version-label"><strong>{versionLabel}</strong>{info?.hasUpdate && <i aria-label="发现新版本" />}</span><small>Proxy Port Manager</small></span>
       <span className="update-version-action" aria-hidden="true">{working ? '更新中' : info?.hasUpdate ? '↑' : '⋯'}</span>
     </button>
-    {tip && !open && !working && <aside className="update-tip" role="status">
+    {tip && info?.hasUpdate && !open && !working && <aside className="update-tip" role="status">
       <div><strong>发现新版本 v{info.latestVersion}</strong><p>查看更新内容，选择适合的时间更新。</p></div>
       <div className="update-tip-actions"><button className="button primary" onClick={() => { setOpen(true); setTip(false); }}>查看更新</button><button className="button ghost" onClick={() => setTip(false)}>稍后</button></div>
     </aside>}
-    {job?.state === 'succeeded' && !open && recalled(`ppm:update:dismissed:${job.id}`) !== '1' && <aside className="update-tip success" role="status"><strong>{job.message}</strong><button className="text-button" onClick={() => { remember(`ppm:update:dismissed:${job.id}`, '1'); setJob(null); }}>知道了</button></aside>}
+    {showSuccess && !open && !tip && <aside className="update-tip success" role="status"><strong>{job.message}</strong><button className="text-button" onClick={() => { remember(`ppm:update:dismissed:${job.id}`, '1'); setJob(null); }}>知道了</button></aside>}
     {open && createPortal(<div className="modal-backdrop update-backdrop" onClick={event => { if (event.target === event.currentTarget) { setOpen(false); trigger.current?.focus(); } }}>
       <section className="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title" onKeyDown={event => {
         if (event.key !== 'Tab') return;
@@ -119,20 +157,12 @@ export function UpdateCenter({ version }) {
       }}>
         <header><div><span className="update-eyebrow">APPLICATION UPDATE</span><h2 id="update-title">版本更新</h2></div><button ref={closeButton} className="icon-button" aria-label="关闭更新窗口" onClick={() => { setOpen(false); trigger.current?.focus(); }}>×</button></header>
         <div className="update-dialog-body">
-          {info?.hasUpdate ? <>
-            <div className="update-version-row"><div><small>当前版本</small><strong>{versionLabel}</strong></div><span aria-hidden="true">→</span><div><small>可用新版本</small><strong>v{info.latestVersion}</strong></div></div>
-            {info.publishedAt && <p className="update-muted">发布于 {new Date(info.publishedAt).toLocaleDateString()}</p>}
-          </> : upToDate ? <div className="update-current-state" role="status">
-            <span className="update-current-mark" aria-hidden="true">✓</span>
-            <div><strong>已是最新版本</strong><p>当前使用 {versionLabel}{info.publishedAt ? ` · 发布于 ${new Date(info.publishedAt).toLocaleDateString()}` : ''}</p></div>
-          </div> : <div className="update-current-version">
-            <small>当前版本</small><strong>{versionLabel}</strong><p>尚未确认最新正式版本</p>
-          </div>}
+          <VersionSummary info={info} versionLabel={versionLabel} />
           {!working && info?.hasUpdate && info.notes && <details className="update-notes" open><summary>更新内容</summary><pre>{info.notes}</pre></details>}
           {info?.warning && <p className="update-warning" role="status">暂时无法检查更新：{info.warning}</p>}
           {!working && !info?.warning && info?.unsupportedReason && info.hasUpdate && <p className="update-warning">{info.unsupportedReason}</p>}
           {!working && info?.hasUpdate && info.canUpdate && <p className="update-impact">更新前自动备份订阅、端口池、账号密钥和设置。安装时服务会短暂停止，代理连接可能中断；完成后自动重启并重新连接此页面。</p>}
-          {job && <div className={`update-job ${job.state === 'succeeded' ? 'success' : ''}`} aria-live="polite">
+          {job && (!success || showSuccess) && <div className={`update-job ${success ? 'success' : ''}`} aria-live="polite">
             <strong>{offline ? '服务正在重启或暂时无法连接，正在等待恢复…' : job.message}</strong>
             {job.state === 'countdown' && <p>{seconds > 0 ? `${seconds} 秒后开始备份并自动重启服务` : '即将开始备份并重启…'}</p>}
             {Number.isFinite(job.progress) && <><progress max="100" value={job.progress} aria-label="下载进度" /><span>{job.progress}%</span></>}
@@ -147,7 +177,7 @@ export function UpdateCenter({ version }) {
         </div>
         <footer>
           <button className="button ghost" disabled={busy || working} onClick={async () => { setBusy(true); try { await refresh(true); } catch (reason) { setError(reason.message); } finally { setBusy(false); } }}>检查更新</button>
-          {info?.releaseUrl && <a className="button ghost update-release-link" href={info.releaseUrl} target="_blank" rel="noreferrer">发布说明 <span aria-hidden="true">↗</span></a>}
+          {info?.releaseUrl && <a className="button ghost update-release-link" href={info.releaseUrl} target="_blank" rel="noreferrer">发布说明{info.latestVersion && ` v${info.latestVersion}`} <span aria-hidden="true">↗</span></a>}
           {info?.hasUpdate && !working && <button className="text-button" onClick={() => { remember(`ppm:update:ignored:${info.installationId}`, info.latestVersion); setTip(false); setOpen(false); }}>忽略此版本</button>}
           {working ? job.canCancel && <button className="button ghost" disabled={offline || (job.state === 'countdown' && seconds === 0)} onClick={() => request(`/jobs/${job.id}/cancel`, { method: 'POST' }).catch(reason => setError(reason.message))}>取消更新</button> : info?.canUpdate && <button className="button primary" disabled={busy || job?.state === 'recovery_required'} onClick={begin}>{busy ? '正在提交…' : '更新并自动重启'}</button>}
         </footer>

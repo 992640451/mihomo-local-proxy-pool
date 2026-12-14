@@ -37,7 +37,7 @@ export class RoxyIntegrationService {
     const config = this.store.config({ secrets: true })
     const apiPort = override.apiPort ?? config.apiPort
     const apiKey = override.apiKey === undefined ? config.apiKey : override.apiKey
-    if (!apiKey) throw roxyError('请先在系统设置中配置 Roxy API Key', 'ROXY_NOT_CONFIGURED')
+    if (!apiKey) throw roxyError('请先在「设备接入 → 浏览器」中配置 Roxy API Key', 'ROXY_NOT_CONFIGURED')
     return new RoxyClient({ host: this.host, port: apiPort, token: apiKey, fetchImpl: this.fetchImpl })
   }
 

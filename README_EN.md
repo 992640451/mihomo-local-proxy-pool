@@ -218,7 +218,7 @@ Multiple exit IPs usually indicate that rotation is working. Different nodes may
 
 ## MuMu / Android without an APK (portable service)
 
-Start MuMu, open **设备接入** (Device access), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
+Start MuMu, open **设备接入 → MuMu** (Device access → MuMu), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
 
 This lightweight mode needs no APK or root. It uses ADB reverse forwarding and the Android system HTTP proxy. Only applications that honor that proxy are covered. Games, native networking libraries, UDP and DNS may bypass it; this is neither full-device tunneling nor a kill switch. Verification sends one plain HTTP request from Android through the proxy to `ipwho.is`; it verifies that path, not every application's traffic.
 

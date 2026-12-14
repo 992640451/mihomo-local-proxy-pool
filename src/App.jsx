@@ -131,12 +131,16 @@ export default function App() {
 function Workspace({ active, setActive, logout }) {
   const { loading, catalog, runtime, error, refresh } = useCatalog();
   const [advanced, setAdvanced] = useState(tools.some(([id]) => id === active));
-  const [destination, setDestination] = useState({});
+  const [destination, setDestination] = useState(() => ({
+    section: active === "devices" ? new URLSearchParams(location.search).get("section") : undefined,
+  }));
   const navigate = (page, options = {}) => {
     setDestination(options);
     setActive(page);
     const url = new URL(location.href);
     url.searchParams.set("page", page);
+    if (page === "devices" && options.section) url.searchParams.set("section", options.section);
+    else url.searchParams.delete("section");
     history.replaceState(null, "", url);
     window.scrollTo(0, 0);
   };
@@ -248,7 +252,7 @@ function Workspace({ active, setActive, logout }) {
           />
         )}
         {active === "nodes" && <NodesPage catalog={catalog} />}
-        {active === "devices" && <DevicesPage />}
+        {active === "devices" && <DevicesPage section={destination.section} ports={ports} navigate={navigate} />}
         {active === "observability" && <ObservabilityPage />}
         {active === "logs" && <LogsPage />}
         {active === "settings" && (

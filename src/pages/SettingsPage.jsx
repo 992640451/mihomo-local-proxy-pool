@@ -1,5 +1,5 @@
 import { ProcessUptime } from "../components/Clock.jsx";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { RECOVERY_MAX_FILE_BYTES } from "../../shared/recoveryLimits.js";
 import { apiErrorMessage, apiFetch } from "../api.js";
 import { Icon, PageHead, Select, formatDuration } from "../components/ui.jsx";
@@ -21,7 +21,6 @@ const CHECK_LABELS = {
 
 const SETTINGS_SECTIONS = [
   { id: "general", label: "常规设置", description: "界面行为", icon: "settings" },
-  { id: "browser", label: "浏览器接入", description: "Roxy 与普通浏览器", icon: "grid" },
   { id: "automation", label: "自动化 API", description: "令牌与接口", icon: "clipboard" },
   { id: "recovery", label: "备份与恢复", description: "配置迁移与恢复", icon: "file" },
   { id: "system", label: "系统与诊断", description: "版本、健康与环境", icon: "activity" },
@@ -44,50 +43,6 @@ function GeneralSettings({ refreshSeconds, setRefreshSeconds }) {
       </Select>
     </div>
     <p className="settings-section-note">需要立即更新数据时，请使用页面右上角的刷新按钮。</p>
-  </section>;
-}
-
-function BrowserIntegrationSettings() {
-  const [config, setConfig] = useState(null), [apiPort, setApiPort] = useState(50000), [apiKey, setApiKey] = useState(''),
-    [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('')
-  useEffect(() => {
-    const controller = new AbortController()
-    apiFetch('/browser/roxy/config', { signal: controller.signal }).then(async response => {
-      const payload = await response.json()
-      if (!response.ok) throw new Error(apiErrorMessage(payload, 'Roxy 配置读取失败'))
-      setConfig(payload); setApiPort(payload.apiPort || 50000)
-    }).catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
-    return () => controller.abort()
-  }, [])
-  const connect = async event => {
-    event.preventDefault(); setBusy(true); setError(''); setMessage('')
-    try {
-      const response = await apiFetch('/browser/roxy/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiPort: Number(apiPort), ...(apiKey ? { apiKey } : {}) }) })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(apiErrorMessage(payload, 'Roxy 连接失败'))
-      setConfig(payload.config); setApiKey(''); setMessage(`连接成功，已读取 ${payload.workspaces?.length || 0} 个团队/项目。`)
-    } catch (reason) { setError(reason.message) }
-    finally { setBusy(false) }
-  }
-  return <section className="data-card settings-section-card">
-    <SettingsSectionHeader eyebrow="BROWSER INTEGRATIONS" title="浏览器接入" description="集中管理浏览器连接；端口与浏览器窗口的绑定在「我的代理」中完成。" />
-    <div className="browser-integration-grid">
-      <article className="browser-integration-card">
-        <div className="browser-integration-title"><div><strong>Roxy Browser</strong><small>本地 API 与窗口发现</small></div><span className={`settings-status ${config?.configured ? 'connected' : 'pending'}`}>{config?.configured ? '已配置' : '尚未配置'}</span></div>
-        <form className="roxy-connect-form" onSubmit={connect}>
-          <label><span>API 端口</span><input type="number" min="1" max="65535" value={apiPort} onChange={event => setApiPort(event.target.value)} required /></label>
-          <label><span>API Key</span><input type="password" autoComplete="off" value={apiKey} placeholder={config?.hasApiKey ? '已保存；留空表示不修改' : '粘贴 Roxy API Key'} onChange={event => setApiKey(event.target.value)} required={!config?.hasApiKey} /></label>
-          <button className="button primary" disabled={busy}>{busy ? '正在连接…' : config?.configured ? '重新测试并保存' : '测试并连接'}</button>
-        </form>
-        {(error || message) && <p className={error ? 'browser-integration-error' : 'browser-integration-success'}>{error || message}</p>}
-        {!error && !message && <p>连接后，团队、项目和窗口会在代理端口配置中自动读取，无需手动查找 ID。</p>}
-      </article>
-      <article className="browser-integration-card">
-        <div className="browser-integration-title"><div><strong>普通浏览器</strong><small>Chrome、Edge 等独立配置</small></div><span className="settings-status pending">尚未接入</span></div>
-        <p>普通浏览器将通过本机启动助手管理独立用户目录和运行状态。</p>
-      </article>
-    </div>
-    <p className="settings-section-note">连接 Roxy 后，在「我的代理」编辑代理，展开高级设置，选择会话轮换并绑定团队、项目和窗口。保存后即可从列表一键启动。</p>
   </section>;
 }
 
@@ -245,14 +200,13 @@ export function SettingsPage({ initialSection, runtime, refreshSeconds, setRefre
 
   const recoveryProps = { backupOpen, setBackupOpen, restoreOpen, setRestoreOpen, exportPassword, setExportPassword, exportConfirmation, setExportConfirmation, backupBusy, exportRecovery, restoreFile, setRestoreFile, restorePassword, setRestorePassword, restoreSummary, setRestoreSummary, restoreBusy, inspectRecovery, restoreRecovery };
   return <div className="page-stack automation-page settings-page">
-    <PageHead eyebrow="SYSTEM SETTINGS" title="系统设置" description="按用途管理界面、浏览器接入、自动化、数据安全和系统维护。" />
+    <PageHead eyebrow="SYSTEM SETTINGS" title="系统设置" description="管理界面刷新、自动化 API、配置备份和系统诊断。" />
     <div className="settings-mobile-nav"><span>设置分类</span><Select value={activeSection} onChange={setActiveSection} ariaLabel="选择设置分类">{SETTINGS_SECTIONS.map(section => <option key={section.id} value={section.id}>{section.label}</option>)}</Select></div>
     <div className="settings-center">
       <nav className="settings-section-nav" aria-label="设置分类">{SETTINGS_SECTIONS.map(section => <button id={`settings-tab-${section.id}`} type="button" key={section.id} className={activeSection === section.id ? "active" : ""} aria-current={activeSection === section.id ? "page" : undefined} onClick={() => setActiveSection(section.id)}><Icon name={section.icon} /><span><strong>{section.label}</strong><small>{section.description}</small></span></button>)}</nav>
       <section className="settings-content" aria-labelledby={`settings-tab-${activeSection}`}>
         {(error || message) && <div role="status" className={error ? "subscription-error" : "subscription-preview reliability-message"}>{error || message}</div>}
         {activeSection === "general" && <GeneralSettings refreshSeconds={refreshSeconds} setRefreshSeconds={setRefreshSeconds} />}
-        {activeSection === "browser" && <BrowserIntegrationSettings />}
         {activeSection === "automation" && <ApiTokenPanel />}
         {activeSection === "recovery" && <DataRecoverySettings {...recoveryProps} />}
         {activeSection === "system" && <SystemDiagnosticsSettings runtime={runtime} diagnostics={diagnostics} diagnosticBusy={diagnosticBusy} runDiagnostics={runDiagnostics} exportDiagnostics={exportDiagnostics} />}
