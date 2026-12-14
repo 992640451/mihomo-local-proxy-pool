@@ -6,6 +6,8 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-14
+
 ### In-app updates
 
 - Standard portable packages and Docker deployments started with `npm run docker:up` can install and restart from the version dialog. The updater backs up data and verifies the new version, storage and listeners after restart.

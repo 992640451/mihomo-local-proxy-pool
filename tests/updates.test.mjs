@@ -140,6 +140,31 @@ test('a Docker installation needs a live worker before it accepts a signed updat
   assert.equal(verifyManifest(envelope, keys, '1.5.0').manifest.version, '1.5.1')
 })
 
+test('API quota fallback accepts only the project release redirect and a matching signature', async t => {
+  const directory = await temporary(t)
+  const { keys, envelope } = signed()
+  const releases = `https://github.com/${UPDATE_REPOSITORY}/releases`
+  let location = 'https://example.com/tag/v1.3.0', clock = 60000, valid = false
+  const fetcher = async (url, options) => {
+    if (url.startsWith('https://api.github.com/')) return new Response('', { status: 403 })
+    if (url === releases + '/latest' && options.redirect === 'manual') return Response.redirect(location)
+    if (url === releases + '/download/v1.3.0/update-manifest.json') {
+      return Response.json(valid ? envelope : { ...envelope, signature: 'invalid' })
+    }
+    throw new Error('unexpected download')
+  }
+  const discovery = new UpdateDiscovery({ directory, keys, version: '1.2.0', fetcher, now: () => clock })
+  assert.match((await discovery.check()).warning, /403/)
+  location = releases + '/tag/v1.3.0'
+  clock += 31000
+  assert.match((await discovery.check()).warning, /签名/)
+  valid = true
+  clock += 31000
+  const result = await discovery.check()
+  assert.equal(result.hasUpdate, true)
+  assert.equal(result.manifest.version, '1.3.0')
+})
+
 test('a missing manifest gives update guidance; network failure never claims up-to-date', async t => {
   const directory = await temporary(t)
   const service = new UpdateDiscovery({ directory, version: '1.2.0', keys: {}, fetcher: async () => new Response(JSON.stringify({ tag_name: 'v1.3.0', assets: [] })) })
