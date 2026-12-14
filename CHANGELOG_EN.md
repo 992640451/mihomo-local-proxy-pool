@@ -6,6 +6,10 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-14
+
+- Docker Desktop users on Windows can enable the local ADB bridge as described in the README. The Devices page can then discover MuMu and Android devices, connect them to HTTP or Mixed proxy pools, verify the exit IP, and restore the previous proxy settings. Only apps that honor the Android system proxy use this connection.
+
 ## [1.6.1] - 2026-12-14
 
 - Fixed proxy connections failing when node hosts require provider-specific TCP DNS rules. The embedded core reads matching rules from saved subscriptions and preserves existing port assignments without requiring reimport.
