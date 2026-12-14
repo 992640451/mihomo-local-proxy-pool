@@ -6,6 +6,11 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-14
+
+- Device access now has separate MuMu and Browser tabs. Configure the Roxy API port and key under Device access → Browser. You can open the settings from the proxy editor and reload them without losing your draft. For regular browsers, select a proxy and copy its address for manual setup.
+- The update dialog shows the running version and the latest stable release separately. The release notes link includes its version. Local builds ahead of the latest release now show that no update is needed. Success notices only appear for the running version and expire after 10 minutes.
+
 ## [1.6.2] - 2026-12-14
 
 - Docker Desktop users on Windows can enable the local ADB bridge as described in the README. The Devices page can then discover MuMu and Android devices, connect them to HTTP or Mixed proxy pools, verify the exit IP, and restore the previous proxy settings. Only apps that honor the Android system proxy use this connection.
