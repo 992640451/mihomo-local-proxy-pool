@@ -80,9 +80,12 @@ export function PortDrawer({
     [query, setQuery] = useState(""),
     [error, setError] = useState("");
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const selectedNodes = draft.nodeIds.map(
-    (id) => nodesById.get(id) || { id, name: "失效节点", unavailable: true },
-  );
+  const selectedNodes = draft.nodeIds.map((id) => {
+    const node = nodesById.get(id);
+    if (node) return node;
+    const old = port?.nodeRepair?.entries.find((entry) => entry.id === id);
+    return { id, name: old?.name || "失效节点", unavailable: true, reason: old?.reason };
+  });
   const unavailableNodeCount = selectedNodes.filter((node) => node.unavailable).length;
   const selectedIdSet = useMemo(() => new Set(draft.nodeIds), [draft.nodeIds]);
   const selectedIndexById = useMemo(
@@ -267,7 +270,7 @@ export function PortDrawer({
                     <strong>{node.name}</strong>
                     <small>
                       {node.unavailable
-                        ? "已不在当前有效订阅中"
+                        ? node.reason || "已不在当前有效订阅中"
                         : `${index === 0 ? "当前首选" : "备用/候选"} · ${node.country}`}
                     </small>
                   </span>

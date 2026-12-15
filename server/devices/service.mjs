@@ -45,7 +45,10 @@ export class DeviceService {
     return {
       supported: this.supported, discoveryError,
       devices: this.devices.map(({ bootId, ...item }) => item), pools,
-      bindings: Object.values(this.store.bindings).map(({ previousProxy, ...binding }) => ({ ...binding, ...(this.statuses.get(binding.deviceId) || { state: binding.enabled ? 'waiting' : 'disconnected' }) })),
+      bindings: Object.values(this.store.bindings).map(({ previousProxy, ...binding }) => {
+        const state = binding.phase === 'disconnecting' ? 'restore-required' : binding.enabled ? 'waiting' : 'disconnected'
+        return { ...binding, ...(this.statuses.get(binding.deviceId) || { state }) }
+      }),
     }
   }
   async findDevice(id) {
@@ -110,23 +113,45 @@ export class DeviceService {
     }
   }) }
   async restore(device, binding) {
-    const current = await this.adb.getProxy(device.serial)
-    if (current === this.managedProxy(binding)) {
-      await this.adb.setProxy(device.serial, binding.previousProxy)
-      if (await this.adb.getProxy(device.serial) !== binding.previousProxy) throw deviceError('原代理设置未恢复，请保持设备连接并重试。', 'DEVICE_RESTORE_FAILED', 502)
+    const { serial } = device
+    const managed = this.managedProxy(binding)
+    // The tunnel and the Android setting can fail independently. Always try to
+    // remove our tunnel even when Android refuses to change the proxy.
+    try {
+      const current = await this.adb.getProxy(serial)
+      if (current === managed) {
+        await this.adb.setProxy(serial, binding.previousProxy)
+        if (await this.adb.getProxy(serial) !== binding.previousProxy) throw deviceError('原代理设置未恢复，请保持设备连接并重试。', 'DEVICE_RESTORE_FAILED', 502)
+      }
+    } finally {
+      const hasTunnel = async () => reverseTarget(await this.adb.reverseList(serial), binding.devicePort) === `tcp:${binding.port}`
+      if (await hasTunnel()) {
+        await this.adb.removeReverse(serial, binding.devicePort)
+        if (await hasTunnel()) throw deviceError('ADB 代理通道仍在运行，请保持设备连接并重试。', 'DEVICE_TUNNEL_REMAINS', 502)
+      }
     }
-    if (reverseTarget(await this.adb.reverseList(device.serial), binding.devicePort) === `tcp:${binding.port}`) await this.adb.removeReverse(device.serial, binding.devicePort)
     binding.phase = 'disconnected'
-    await this.store.save()
+    try { await this.store.save() }
+    catch (error) { binding.phase = 'disconnecting'; throw error }
     this.statuses.set(binding.deviceId, { state: 'disconnected' })
+  }
+  pendingRestore(id, reason) {
+    this.statuses.set(id, { state: 'restore-required', error: `尚未确认断开，设备可能仍在使用代理。恢复连接后会自动重试。${reason}` })
   }
   disconnect(id) { return this.exclusive(async () => {
     const binding = this.store.bindings[id]
     if (!binding) throw deviceError('设备尚未接入。', 'DEVICE_BINDING_NOT_FOUND', 404)
-    binding.enabled = false; binding.phase = 'disconnecting'; await this.store.save()
-    const device = (await this.discover(true)).find(item => item.id === id && item.state === 'device')
-    if (device) await this.restore(device, binding)
-    else this.statuses.set(id, { state: 'restore-required', error: '设备离线，将在设备再次连接后恢复原代理设置。' })
+    binding.enabled = false; binding.phase = 'disconnecting'
+    this.statuses.set(id, { state: 'restore-required' })
+    await this.store.save()
+    try {
+      const device = (await this.discover(true)).find(item => item.id === id && item.state === 'device')
+      if (device) await this.restore(device, binding)
+      else this.pendingRestore(id, '设备离线。')
+    } catch (error) {
+      this.pendingRestore(id, error.message)
+      throw error
+    }
     return { disconnected: binding.phase === 'disconnected', pending: binding.phase !== 'disconnected' }
   }) }
   verify(id) { return this.exclusive(async () => {
@@ -151,10 +176,20 @@ export class DeviceService {
     const bindings = Object.values(this.store.bindings).filter(item => item.enabled || item.phase === 'disconnecting')
     if (!bindings.length || this.stopping) return
     let devices
-    try { devices = await this.discover(true) } catch { for (const binding of bindings) this.statuses.set(binding.deviceId, { state: 'waiting', error: '等待设备连接' }); return }
+    try { devices = await this.discover(true) } catch (error) {
+      for (const binding of bindings) {
+        if (!binding.enabled) this.pendingRestore(binding.deviceId, error.message)
+        else this.statuses.set(binding.deviceId, { state: 'waiting', error: error.message })
+      }
+      return
+    }
     for (const binding of bindings) {
       const device = devices.find(item => item.id === binding.deviceId && item.state === 'device')
-      if (!device) { this.statuses.set(binding.deviceId, { state: binding.enabled ? 'waiting' : 'restore-required', error: '等待设备连接' }); continue }
+      if (!device) {
+        if (!binding.enabled) this.pendingRestore(binding.deviceId, '设备离线。')
+        else this.statuses.set(binding.deviceId, { state: 'waiting', error: '等待设备连接' })
+        continue
+      }
       try {
         if (!binding.enabled || binding.phase === 'disconnecting') await this.restore(device, binding)
         else {
@@ -163,7 +198,8 @@ export class DeviceService {
           if (binding.phase !== 'connected') { binding.phase = 'connected'; await this.store.save() }
         }
       } catch (error) {
-        this.statuses.set(binding.deviceId, { state: 'error', error: error.message })
+        if (!binding.enabled) this.pendingRestore(binding.deviceId, error.message)
+        else this.statuses.set(binding.deviceId, { state: 'error', error: error.message })
       }
     }
   }) }

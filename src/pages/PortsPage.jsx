@@ -4,6 +4,7 @@ import {
   CaretDown,
   DotsThree,
   GlobeHemisphereEast,
+  PencilSimple,
   Plus,
   Pulse,
   SlidersHorizontal,
@@ -11,13 +12,15 @@ import {
 import { Icon, Select } from "../components/ui.jsx";
 import { ProxySessionControl } from "../components/ProxySessionControl.jsx";
 import { PortDrawer } from "../components/ports/PortDrawer.jsx";
+import { RenameProxyDialog } from "../components/ports/RenameProxyDialog.jsx";
+import { RepairNodesDialog } from "../components/ports/RepairNodesDialog.jsx";
 import { ProxyAddressCopy } from "../components/ports/ProxyAddressCopy.jsx";
 import { Menu } from "../components/ports/Menu.jsx";
 import { ListenerCheck } from "../components/ports/ListenerCheck.jsx";
 import { PoolVerificationDialog } from "../components/ports/PoolVerificationDialog.jsx";
 import { usePortActions } from "../hooks/usePortActions.js";
 import { OverviewPage } from "./OverviewPage.jsx";
-import { enrichPorts, filterEnrichedPorts, proxyName } from "../domain.js";
+import { filterEnrichedPorts, proxyName } from "../domain.js";
 
 const EMPTY_FILTERS = {
   provider: "全部订阅",
@@ -26,12 +29,11 @@ const EMPTY_FILTERS = {
   query: "",
 };
 
-export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, openCreate }) {
+export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, openCreate, saveAlias, refresh }) {
   const { nodes, providers, countries } = catalog;
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [drawer, setDrawer] = useState({ open: Boolean(openCreate), mode: "new" });
   const {
-    aliases,
     testing,
     verification,
     setVerification,
@@ -45,6 +47,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
   } = usePortActions({
     drawer,
     setPorts,
+    saveAlias,
     onSaved(port) {
       setFilters(EMPTY_FILTERS);
       window.scrollTo(0, 0);
@@ -56,24 +59,21 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
   const [recent, setRecent] = useState(null);
   const justSaved = ports.find((p) => p.port === recent);
   const [showFilters, setShowFilters] = useState(false);
-  const enriched = useMemo(
-    () =>
-      enrichPorts(
-        ports.map((p) => ({ ...p, alias: aliases[p.port] })),
-        nodes,
-      ),
-    [ports, aliases, nodes],
-  );
-  const selected = enriched.find((p) => p.id === drawer.id);
+  const [renameId, setRenameId] = useState(null);
+  // Freeze the confirmation preview even if the catalog refreshes in the background.
+  const [repairPort, setRepairPort] = useState(null);
+  const [repairResult, setRepairResult] = useState(null);
+  const renaming = ports.find((p) => p.id === renameId);
+  const selected = ports.find((p) => p.id === drawer.id);
   const visible = useMemo(() => {
     const priority = (p) =>
       p.port === recent ? 0 : p.nodeWarning || p.listenerCheck?.detail ? 1 : p.isGlobal ? 3 : 2;
     if (!home)
-      return filterEnrichedPorts(enriched, filters).sort(
+      return filterEnrichedPorts(ports, filters).sort(
         (a, b) => Number(b.port === recent) - Number(a.port === recent),
       );
-    return [...enriched].sort((a, b) => priority(a) - priority(b)).slice(0, 5);
-  }, [home, enriched, filters, recent]);
+    return [...ports].sort((a, b) => priority(a) - priority(b)).slice(0, 5);
+  }, [home, ports, filters, recent]);
   const create = () => {
     if (!nodes.length) return navigate("subscriptions");
     setApplyError("");
@@ -91,7 +91,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
   return (
     <div className="page-stack proxy-page">
       {home ? (
-        <OverviewPage {...{ ports: enriched, nodes, providers, countries, create, navigate, runtime }} />
+        <OverviewPage {...{ ports, nodes, providers, countries, create, navigate, runtime }} />
       ) : (
         <div className="home-heading">
           <h1>我的代理</h1>
@@ -109,6 +109,16 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
       {copyNotice && (
         <div className={`toast copy-toast ${copyNotice.tone}`} role="status">
           {copyNotice.text}
+        </div>
+      )}
+      {repairResult && (
+        <div className="next-step" role="status">
+          <span>
+            端口 {repairResult.port} 已修复 {repairResult.repaired} 个同名节点。
+            {repairResult.remaining > 0 && `另有 ${repairResult.remaining} 个失效节点需手动处理。`}
+            {repairResult.reloadRequired && "等待代理内核重载。"}
+          </span>
+          <button className="dismiss" aria-label="关闭修复提示" onClick={() => setRepairResult(null)}>×</button>
         </div>
       )}
       {justSaved && !justSaved.listenerCheck?.detail && (
@@ -246,7 +256,15 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                       )}
                     </span>
                     <div>
-                      <strong title={proxyName(p)}>{proxyName(p)}</strong>
+                      <div className="proxy-name">
+                        <strong title={proxyName(p)}>{proxyName(p)}</strong>
+                        {!p.isGlobal && (
+                          <button title="重命名" aria-label={`重命名代理 ${p.port}`} disabled={locked}
+                            onClick={() => setRenameId(p.id)}>
+                            <PencilSimple size={15} />
+                          </button>
+                        )}
+                      </div>
                       <code>127.0.0.1:{p.port}</code>
                     </div>
                   </div>
@@ -260,7 +278,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                         disabled={locked || !!p.proxySession}
                         onClick={() => edit(p)}
                       >
-                        <strong>{detail || "未关联节点"}</strong>
+                        <strong>{detail || (p.alias && p.configuredNodeName ? `原节点 · ${p.configuredNodeName}` : "重新选择节点")}</strong>
                         <CaretDown size={14} />
                       </button>
                     )}
@@ -284,6 +302,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                     </button>
                     {!p.isGlobal && (
                       <Menu label="更多操作" icon={<DotsThree size={20} weight="bold" />}>
+                        <button disabled={locked} onClick={() => setRenameId(p.id)}>重命名</button>
                         <button disabled={locked || !!p.proxySession} onClick={() => edit(p)}>
                           修改代理 / 切换节点
                         </button>
@@ -324,6 +343,13 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                   {(p.nodeWarning || (!busy && p.listenerCheck?.detail)) && (
                     <div className="row-warning">
                       {p.nodeWarning || p.listenerCheck.detail}
+                      {p.nodeWarning && p.nodeRepair && (
+                        <button className="link-action repair-action" disabled={locked || !!p.proxySession}
+                          title={p.proxySession ? "请先结束当前会话" : "仅在原订阅中匹配同名节点"}
+                          onClick={() => { setRepairResult(null); setRepairPort(p); }}>
+                          {p.nodeRepair.count ? `修复同名节点（${p.nodeRepair.count}）` : "查看匹配结果"}
+                        </button>
+                      )}
                       {p.nodeWarning ? (
                         <button className="link-action" onClick={() => navigate("subscriptions")}>
                           检查订阅
@@ -343,6 +369,19 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
             })}
           </div>
         </section>
+      )}
+      {repairPort && (
+        <RepairNodesDialog port={repairPort} refresh={refresh} onClose={() => setRepairPort(null)}
+          onRepaired={(result) => {
+            setRepairPort(null);
+            setRepairResult(result);
+            setRecent(null);
+            setApplyError("");
+            window.scrollTo(0, 0);
+          }} />
+      )}
+      {renaming && (
+        <RenameProxyDialog port={renaming} saveAlias={saveAlias} onClose={() => setRenameId(null)} />
       )}
       {drawer.open && (drawer.mode === "new" || selected) && (
         <PortDrawer

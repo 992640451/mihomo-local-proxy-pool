@@ -1,7 +1,7 @@
 import net from 'node:net'
 import { recordAudit } from '../audit/record.mjs'
 import { apiError } from '../http/responses.mjs'
-import { startEmbeddedProxySession, endEmbeddedProxySession, getEmbeddedProxySession, verifyEmbeddedProxySession } from '../embeddedCore.mjs'
+import { startEmbeddedProxySession, endEmbeddedProxySession, getEmbeddedProxySession, verifyEmbeddedProxySession, repairEmbeddedPort } from '../embeddedCore.mjs'
 
 export function registerPortRoutes(app, {
   probeHost,
@@ -54,6 +54,19 @@ export function registerPortRoutes(app, {
     } catch (error) {
       recordAudit(auditStore, req, { action: 'port.apply', outcome: 'failure', targetType: 'port', targetId: req.params.port, message: `端口配置应用失败：${error.message}` })
       apiError(req, res, { status: error.status || 400, code: error.code || 'PORT_APPLY_FAILED', message: '端口配置应用失败', error })
+    }
+  }))
+
+  app.post('/api/ports/:port/repair', mutationGate.mutation(async (req, res) => {
+    if (!embeddedCore) return apiError(req, res, { status: 501, code: 'REPAIR_UNSUPPORTED', message: '同名修复仅支持受管内置 Mihomo。' })
+    const event = { action: 'port.repair', targetType: 'port', targetId: req.params.port }
+    try {
+      const result = await repairEmbeddedPort(defaultConfigDir(), req.params.port, req.body?.revision, coreOptions)
+      recordAudit(auditStore, req, { ...event, message: `端口 ${result.port} 已修复 ${result.repaired} 个同名节点，剩余 ${result.remaining} 个失效节点` })
+      res.set('Cache-Control', 'no-store').json(result)
+    } catch (error) {
+      recordAudit(auditStore, req, { ...event, outcome: 'failure', message: `同名节点修复失败：${error.message}` })
+      apiError(req, res, { status: error.status || 400, code: error.code || 'NODE_REPAIR_FAILED', message: '同名节点修复失败', error })
     }
   }))
 

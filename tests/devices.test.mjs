@@ -126,6 +126,59 @@ test('disconnect while offline persists cleanup until the device returns', async
   assert.equal(f.store.bindings[f.device.id].phase, 'disconnected')
 })
 
+test('bridge outage keeps cleanup pending across restart until the bridge returns', async t => {
+  const f = await fixture(t, { previous: ':0' })
+  await f.service.connect(f.device.id, 17900)
+  const discover = f.adb.discover
+  f.adb.discover = async () => { throw new Error('bridge offline') }
+  await assert.rejects(f.service.disconnect(f.device.id), /bridge offline/)
+  const pending = (await f.service.snapshot()).bindings[0]
+  assert.equal(pending.enabled, false)
+  assert.equal(pending.state, 'restore-required')
+  assert.match(pending.error, /可能仍在使用代理/)
+  assert.equal(f.target, 'tcp:17900')
+  const store = new DeviceStore(f.store.filename)
+  await store.initialize()
+  f.service.store = store
+  f.service.statuses.clear()
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'restore-required')
+  await f.service.reconcile()
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'restore-required')
+  f.adb.discover = discover
+  await f.service.reconcile()
+  assert.equal(f.proxy, ':0')
+  assert.equal(f.target, null)
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'disconnected')
+})
+
+test('disconnect checks removal and retries a tunnel left behind by ADB', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  const remove = f.adb.removeReverse
+  f.adb.removeReverse = async () => {}
+  await assert.rejects(f.service.disconnect(f.device.id), { code: 'DEVICE_TUNNEL_REMAINS' })
+  assert.equal(f.proxy, 'null')
+  assert.equal(f.store.bindings[f.device.id].phase, 'disconnecting')
+  f.adb.removeReverse = remove
+  await f.service.reconcile()
+  assert.equal(f.target, null)
+  assert.equal(f.store.bindings[f.device.id].phase, 'disconnected')
+})
+
+test('a failed proxy restore still tears down the tunnel and retries the setting', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  const set = f.adb.setProxy
+  f.adb.setProxy = async () => {}
+  await assert.rejects(f.service.disconnect(f.device.id), { code: 'DEVICE_RESTORE_FAILED' })
+  assert.equal(f.target, null)
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'restore-required')
+  f.adb.setProxy = set
+  await f.service.reconcile()
+  assert.equal(f.proxy, 'null')
+  assert.equal(f.store.bindings[f.device.id].phase, 'disconnected')
+})
+
 test('a foreign reverse mapping is never replaced or removed', async t => {
   const f = await fixture(t)
   await f.service.connect(f.device.id, 17900)
@@ -151,7 +204,7 @@ test('ADB restores quoted proxy strings as data, and deletes an originally absen
   await adb.setProxy('device', "server'$(echo secret):8888")
   assert.equal(calls[0][4], "settings put global http_proxy 'server'\\''$(echo secret):8888'")
   await adb.setProxy('device', 'null')
-  assert.equal(calls[1][4], 'settings delete global http_proxy')
+  assert.equal(calls[1][4], 'settings put global http_proxy :0 && settings delete global http_proxy')
 })
 
 test('device probe keeps stdin open until the network command replies', async () => {

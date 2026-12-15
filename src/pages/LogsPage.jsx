@@ -6,7 +6,7 @@ const ACTION_LABELS = {
   "auth.login": "登录", "auth.logout": "退出", "subscription.create": "导入订阅",
   "subscription.update": "更新订阅", "subscription.refresh": "刷新订阅",
   "subscription.refreshAll": "批量刷新", "subscription.delete": "删除订阅",
-  "port.apply": "应用端口", "port.delete": "删除端口", "port.verify": "验证端口",
+  "port.apply": "应用端口", "port.repair": "修复同名节点", "port.delete": "删除端口", "port.verify": "验证端口",
   "recovery.export": "创建备份", "recovery.restore": "恢复备份",
   "diagnostics.export": "导出诊断", "audit.clear": "清理记录",
 };

@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   changeSelection,
   connectionSummary,
+  enrichPort,
   filterPorts,
+  poolLabel,
   proxyName,
   restoreListeners,
   validatePortDraft,
@@ -50,6 +52,18 @@ test("proxy names can be searched by region, port or local alias", () => {
   );
   assert.equal(filterPorts([{ ...single, enabled: false }], { ...filters, query: "17900" }, nodes).length, 0);
   assert.equal(proxyName({ nodes }), "多地区代理");
+});
+test("proxy and pool names remain distinguishable after the subscription retires an ID", () => {
+  const retired = enrichPort({ ...single, configuredNodeName: "日本 Y04" }, []);
+  assert.equal(proxyName(retired), "日本 Y04");
+  assert.equal(poolLabel(retired), "日本 Y04 · 17900 · 关联节点已失效 · 固定节点");
+  const renamed = { ...retired, alias: "模拟器测试" };
+  assert.equal(proxyName(renamed), "模拟器测试");
+  assert.equal(poolLabel(renamed), "模拟器测试 · 17900 · 关联节点已失效 · 日本 Y04 · 固定节点");
+  assert.match(poolLabel(renamed, { address: true }), /模拟器测试 · 127.0.0.1:17900 .*Mixed/);
+  assert.equal(proxyName({ port: 17901 }), "本地代理 17901");
+  const live = enrichPort(single, [{ ...nodes[0], name: "日本 Y02" }]);
+  assert.equal(poolLabel(live), "日本代理 · 17900 · 日本 Y02 · 固定节点");
 });
 test("connection status distinguishes partial and failed egress from a working proxy", () => {
   const result = {

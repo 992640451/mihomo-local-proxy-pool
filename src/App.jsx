@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CaretDown,
   ChartLine,
@@ -17,6 +17,7 @@ import {
 import { apiFetch } from "./api.js";
 import { Icon } from "./components/ui.jsx";
 import { useCatalog } from "./hooks/useCatalog.js";
+import { useProxyAliases } from "./hooks/useProxyAliases.js";
 import { LogsPage } from "./pages/LogsPage.jsx";
 import { PortsPage } from "./pages/PortsPage.jsx";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage.jsx";
@@ -28,7 +29,7 @@ import { DevicesPage } from "./pages/DevicesPage.jsx";
 import { BrandMark } from "./components/BrandMark.jsx";
 import { Clock } from "./components/Clock.jsx";
 import { LoginScreen } from "./pages/LoginScreen.jsx";
-import { restoreListeners } from "./domain.js";
+import { enrichPorts, restoreListeners } from "./domain.js";
 
 const mainNavigation = [
   ["overview", "首页", House],
@@ -145,6 +146,11 @@ function Workspace({ active, setActive, logout }) {
     window.scrollTo(0, 0);
   };
   const [ports, setPorts] = useState([]);
+  const { aliases, saveAlias } = useProxyAliases();
+  const displayPorts = useMemo(
+    () => enrichPorts(ports.map((port) => ({ ...port, alias: aliases[port.port] })), catalog?.nodes),
+    [ports, aliases, catalog],
+  );
   const [refreshSeconds, setRefreshSecondsState] = useState(() =>
     Number(localStorage.getItem("ppm:refreshSeconds") || 0),
   );
@@ -239,7 +245,8 @@ function Workspace({ active, setActive, logout }) {
         {(active === "overview" || active === "ports") && (
           <PortsPage
             home={active === "overview"}
-            {...{ ports, setPorts, catalog, navigate }}
+            ports={displayPorts}
+            {...{ setPorts, catalog, navigate, saveAlias, refresh }}
             openCreate={destination.create}
             runtime={runtime}
           />
@@ -252,7 +259,7 @@ function Workspace({ active, setActive, logout }) {
           />
         )}
         {active === "nodes" && <NodesPage catalog={catalog} />}
-        {active === "devices" && <DevicesPage section={destination.section} ports={ports} navigate={navigate} />}
+        {active === "devices" && <DevicesPage section={destination.section} ports={displayPorts} navigate={navigate} />}
         {active === "observability" && <ObservabilityPage />}
         {active === "logs" && <LogsPage />}
         {active === "settings" && (

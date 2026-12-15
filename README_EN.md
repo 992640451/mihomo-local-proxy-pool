@@ -216,7 +216,13 @@ Browsers, IDEs, downloaders, and crawlers usually accept the same settings: host
 
 Multiple exit IPs usually indicate that rotation is working. Different nodes may share the same public exit, so one unique IP does not always mean round robin failed. Check node health and Mihomo logs as well.
 
-## MuMu / Android without an APK (portable service)
+## MuMu / Android without an APK (portable service or Docker Desktop)
+
+The portable service can use ADB directly. For Docker Desktop on Windows, use Node.js 22 or later in the project directory. Run `node scripts/adb-bridge.mjs --init` once to configure a private bridge key in the existing `.env`. Start `node scripts/adb-bridge.mjs` and run `npm run docker:update` in another terminal. The bridge listens on `127.0.0.1:45467` and supports host ports 17900–17999 and device ports 27900–27999.
+
+With the bridge configured in a managed deployment, the Windows start and open scripts launch it in the background if needed. The stop script closes only the bridge started by those scripts. Opening the URL directly or restarting Docker alone does not start the Windows bridge.
+
+If the page shows **等待恢复原设置** (Restoration pending), traffic may still use the proxy. Keep the emulator online and restart the bridge. The manager checks the Android proxy and its ADB tunnel before showing **已断开** (Disconnected). To disable Docker access, disconnect first, wait for restoration, stop the bridge, remove `PPM_ADB_BRIDGE_TOKEN` from `.env` and run `npm run docker:update`.
 
 Start MuMu, open **设备接入 → MuMu** (Device access → MuMu), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
 
@@ -225,6 +231,14 @@ This lightweight mode needs no APK or root. It uses ADB reverse forwarding and t
 The service discovers the running MuMu installation and ADB, merges duplicate device aliases, and maintains selected mappings. A clean manager shutdown restores the original setting; starting again reconnects enabled bindings. Manual proxy changes and other tools' mappings are preserved. Session-rotation pools and direct host ADB control from Docker are not supported in this mode.
 
 To move computers, stop the old service and copy the complete portable directory, including `data` and its configuration keys. Start MuMu and the manager on the new host. Host IPs, ADB paths and emulator connection ports are rediscovered. New instances or regenerated device identities require a new selection. The web configuration export does not yet include device bindings; migrate the full portable directory.
+
+## Rename a proxy or repair its node bindings
+
+In **My proxies**, click the pencil next to a name to rename the proxy without reapplying the port configuration. Names are stored per port in this browser and appear in the device access selectors. Clear the name to restore the default.
+
+When a subscription refresh changes node IDs, choose **修复同名节点** (Repair by name) next to the warning. Check the port, subscription and node names before confirming. The managed core replaces each match in place and reloads its configuration. The exit IP may change. The proxy name, port, protocol, strategy, node order and enabled state stay intact.
+
+Only a single active node with the exact name in the original subscription qualifies. Missing or ambiguous matches, disabled subscriptions and duplicate targets retain their original bindings. Use **查看匹配结果** (View matches) to check why, then edit the proxy manually if necessary. End any active rotation session first. If the port or matches change after preview, review the new matches before retrying.
 
 ## Choose a strategy
 

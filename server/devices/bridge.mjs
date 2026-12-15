@@ -18,7 +18,7 @@ export class BridgeClient {
       })
       payload = await response.json()
     } catch {
-      throw deviceError('无法连接电脑上的 ADB 桥接服务，请在项目目录运行 node scripts/adb-bridge.mjs 后刷新设备。', 'BRIDGE_OFFLINE', 503)
+      throw deviceError('无法连接 ADB 桥接。请双击“打开管理页面.cmd”或在项目目录运行 node scripts/adb-bridge.mjs，再刷新设备。', 'BRIDGE_OFFLINE', 503)
     }
     if (!response.ok) throw deviceError(payload.message, payload.code, response.status)
     return payload.result

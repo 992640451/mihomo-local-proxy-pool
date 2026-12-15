@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promis
 import path from 'node:path'
 import YAML from 'yaml'
 import { subscriptionDns } from './subscriptions/dns.mjs'
+import { createNodeRepairPlanner } from './subscriptions/nodeRepair.mjs'
 import { buildProxyGroup, LISTENER_TYPES, normalizePortConfig, PORT_STRATEGIES, validatePortConfig } from '../shared/portConfig.js'
 import { SESSION_STRATEGY, nodeFingerprint, publicSession, sessionError } from './proxySessionStore.mjs'
 import { beginProxySession, finishProxySession, requireSessionPort, sessionSnapshot } from './proxySessions.mjs'
@@ -320,6 +321,7 @@ export function restoreEmbeddedCoreState(source, rawState, rawOptions = {}) {
 export async function embeddedListeners(source, rawOptions = {}) {
   const options = defaultOptions(rawOptions), state = await readState(options) || emptyState()
   const definitions = await resolveDefinitions(source, options), byId = new Map(definitions.map(item => [item.id, item]))
+  const planRepair = createNodeRepairPlanner(byId)
   return Object.entries(state.ports).map(([port, rawItem]) => {
     const item = normalizePortConfig({ ...rawItem, port: Number(port) })
     const selected = item.nodeIds.map(id => byId.get(id)).filter(Boolean)
@@ -331,6 +333,9 @@ export async function embeddedListeners(source, rawOptions = {}) {
       listen: options.listenerHost,
       routeName: `${PORT_STRATEGIES[item.strategy].label} · ${item.nodeIds.length} 节点`,
       listenerName: `ppm-${port}`,
+      // Keep the configured name available even after a refresh retires this ID.
+      configuredNodeName: byId.get(item.nodeId)?.raw?.name,
+      nodeRepair: planRepair(item),
       nodeId: item.nodeId,
       nodeIds: item.nodeIds,
       strategy: item.strategy,
@@ -343,17 +348,14 @@ export async function embeddedListeners(source, rawOptions = {}) {
   })
 }
 
-async function applyEmbeddedPortMutation({ source, port, nodeId, nodeIds, strategy, strategyOptions, protocol = 'Mixed', enabled = true, ...rawOptions }) {
-  const numericPort = Number(port), normalizedProtocol = String(protocol)
-  const options = defaultOptions(rawOptions)
-  const definitions = await resolveDefinitions(source, options)
+async function writeEmbeddedPort(source, options, previousState, definitions, draft) {
+  const numericPort = Number(draft.port)
   const availableNodeIds = new Set(definitions.map(item => item.id))
-  const normalized = validatePortConfig({ port: numericPort, nodeId, nodeIds, strategy, strategyOptions, protocol: normalizedProtocol, enabled }, {
+  const normalized = validatePortConfig(draft, {
     availableNodeIds,
     portAllowed: value => portAllowed(value, options.portRanges),
   })
   const primary = definitions.find(item => item.id === normalized.nodeId)
-  const previousState = await readState(options) || emptyState()
   options.proxySessionStore?.assertIdle(numericPort)
   if (normalized.strategy === SESSION_STRATEGY && (!options.proxySessionStore || !options.controllerUrl)) throw sessionError('会话轮换需要受管核心、Controller 和持久化会话存储', 'PROXY_SESSION_UNSUPPORTED', 501)
   const previousConfig = await exists(options.configPath) ? await readFile(options.configPath, 'utf8') : null
@@ -373,8 +375,38 @@ async function applyEmbeddedPortMutation({ source, port, nodeId, nodeIds, strate
   }
 }
 
-export function applyEmbeddedPort(options) {
-  return serializeMutation(() => applyEmbeddedPortMutation(options))
+export function applyEmbeddedPort({ source, port, nodeId, nodeIds, strategy, strategyOptions, protocol = 'Mixed', enabled = true, ...rawOptions }) {
+  return serializeMutation(async () => {
+    const options = defaultOptions(rawOptions)
+    const definitions = await resolveDefinitions(source, options)
+    const state = await readState(options) || emptyState()
+    return writeEmbeddedPort(source, options, state, definitions, {
+      port: Number(port), nodeId, nodeIds, strategy, strategyOptions, protocol: String(protocol), enabled,
+    })
+  })
+}
+
+export function repairEmbeddedPort(source, port, revision, rawOptions = {}) {
+  return serializeMutation(async () => {
+    const options = defaultOptions(rawOptions)
+    const state = await readState(options)
+    const current = state?.ports[String(Number(port))]
+    if (!current) throw Object.assign(new Error('代理不存在，请刷新页面。'), { status: 404, code: 'PORT_NOT_FOUND' })
+    // Recompute inside the same queue as refresh and port edits. The client
+    // confirms a preview and never supplies the replacement node IDs.
+    const definitions = await resolveDefinitions(source, options)
+    const byId = new Map(definitions.map(node => [node.id, node]))
+    const planRepair = createNodeRepairPlanner(byId)
+    const plan = planRepair(current)
+    if (!plan?.count || plan.revision !== revision) {
+      throw Object.assign(new Error('端口或同名节点已变化，请刷新后重新确认。'), { status: 409, code: 'NODE_REPAIR_STALE' })
+    }
+    const replacements = new Map(plan.entries.map(entry => [entry.id, entry.replacementId]))
+    const nodeIds = current.nodeIds.map(id => replacements.get(id) || id)
+    const result = await writeEmbeddedPort(source, options, state, definitions, { ...current, nodeIds })
+    return { port: result.port, repaired: plan.count, remaining: plan.entries.length - plan.count,
+      reloaded: result.reloaded, reloadRequired: result.reloadRequired }
+  })
 }
 
 async function deleteEmbeddedPortMutation({ source, port, ...rawOptions }) {

@@ -85,7 +85,7 @@ function portMatcher(filters) {
     if (filters.status === '已停用' && port.enabled) return false
     if (filters.status === '节点异常' && !port.nodeWarning) return false
     if (!query) return true
-    const haystack = [proxyName(port), port.port, port.protocol, port.routeName, port.listenerName, port.nodeWarning, port.isGlobal ? '系统配置 动态路由 全局监听' : '', PORT_STRATEGIES[port.strategy]?.label, ...selectedNodes.flatMap(node => [node.provider, node.country, node.name, node.code])]
+    const haystack = [proxyName(port), port.configuredNodeName, port.port, port.protocol, port.routeName, port.listenerName, port.nodeWarning, port.isGlobal ? '系统配置 动态路由 全局监听' : '', PORT_STRATEGIES[port.strategy]?.label, ...selectedNodes.flatMap(node => [node.provider, node.country, node.name, node.code])]
     return haystack.join(' ').toLowerCase().includes(query)
   }
 }
@@ -144,7 +144,18 @@ export function proxyName(port) {
   if (port.alias) return port.alias
   if (port.isGlobal) return '全局代理'
   const regions = [...new Set(port.nodes?.map(node => node.country).filter(Boolean))]
-  return regions.length === 1 ? regions[0] + '代理' : regions.length ? '多地区代理' : '本地代理'
+  if (regions.length) return regions.length === 1 ? regions[0] + '代理' : '多地区代理'
+  return port.node?.name || port.configuredNodeName || (port.port ? `本地代理 ${port.port}` : '本地代理')
+}
+
+export function poolLabel(port, { address = false } = {}) {
+  const endpoint = address ? `127.0.0.1:${port.port}` : String(port.port)
+  const name = proxyName(port)
+  const node = port.node?.name || port.configuredNodeName
+  const route = port.strategy === 'select' && port.nodeIds?.length === 1 ? '固定节点' : port.routeName
+  return [!address && name === `本地代理 ${port.port}` ? '本地代理' : name, endpoint,
+    port.nodeWarning, node !== name && node, address && port.protocol, route]
+    .filter(Boolean).join(' · ')
 }
 
 export function changeSelection(draft, nodeIds, automatic) {

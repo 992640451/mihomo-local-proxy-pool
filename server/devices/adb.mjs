@@ -128,7 +128,8 @@ export class AdbClient {
 
   getProxy(serial) { return this.shell(serial, 'settings get global http_proxy') }
   setProxy(serial, value) {
-    if (value === 'null') return this.shell(serial, 'settings delete global http_proxy')
+    // Signal "no proxy" to Android before removing the legacy settings key.
+    if (value === 'null') return this.shell(serial, 'settings put global http_proxy :0 && settings delete global http_proxy')
     if (typeof value !== 'string' || value.length > 512 || /[\r\n\0]/.test(value)) throw deviceError('原代理配置无法安全恢复，请在 Android 设置中手动处理。', 'INVALID_DEVICE_PROXY')
     const quoted = "'" + value.replaceAll("'", "'\\''") + "'"
     return this.shell(serial, `settings put global http_proxy ${quoted}`)

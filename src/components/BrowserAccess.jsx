@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, LockSimple, LinkSimple } from '@phosphor-icons/react';
 import { apiErrorMessage, apiFetch } from '../api.js';
 import { ProxyAddressCopy } from './ports/ProxyAddressCopy.jsx';
+import { poolLabel } from '../domain.js';
 
 async function roxyConfig(options) {
   const response = await apiFetch('/browser/roxy/config', options);
@@ -120,7 +121,7 @@ function ManualBrowserAccess({ ports, navigate }) {
       <label>代理地址
         <select value={current.port} onChange={event => { setSelected(event.target.value); setNotice(null); }}>
           {available.map(port => <option key={port.port} value={port.port}>
-            127.0.0.1:{port.port} · {port.protocol || 'Mixed'}{port.routeName && ` · ${port.routeName}`}
+            {poolLabel(port, { address: true })}
           </option>)}
         </select>
       </label>

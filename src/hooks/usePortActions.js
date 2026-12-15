@@ -9,32 +9,12 @@ async function readResult(path, options) {
   return data;
 }
 
-function aliasesForBrowser() {
-  try {
-    return JSON.parse(localStorage.getItem("ppm:aliases")) || {};
-  } catch {
-    return {};
-  }
-}
-
-export function usePortActions({ drawer, setPorts, onSaved }) {
-  const [aliases, setAliases] = useState(aliasesForBrowser);
+export function usePortActions({ drawer, setPorts, onSaved, saveAlias }) {
   const [testing, setTesting] = useState(null);
   const [verification, setVerification] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState("");
-  const saveAlias = (port, name) => {
-    const next = { ...aliases };
-    if (name?.trim()) next[port] = name.trim();
-    else delete next[port];
-    setAliases(next);
-    try {
-      localStorage.setItem("ppm:aliases", JSON.stringify(next));
-    } catch {
-      setApplyError("当前浏览器无法保存别名");
-    }
-  };
   const save = async (rawDraft, browserBinding, checkAfterSave) => {
     const draft = normalizePort(rawDraft);
     setApplying(true);
@@ -70,6 +50,8 @@ export function usePortActions({ drawer, setPorts, onSaved }) {
       const applied = {
         ...draft,
         ...result,
+        configuredNodeName: result.proxy,
+        nodeRepair: null,
         activeNodeName: null,
         activeNodeId: null,
         id:
@@ -87,7 +69,7 @@ export function usePortActions({ drawer, setPorts, onSaved }) {
           drawer.mode === "edit" ? cur.map((p) => (p.id === drawer.id ? applied : p)) : [...cur, applied],
         ),
       );
-      saveAlias(draft.port, draft.alias);
+      if (!saveAlias(draft.port, draft.alias)) setApplyError("代理配置已保存，但当前浏览器无法保存名称。");
       onSaved(draft.port);
       if (checkAfterSave && !testing && result.reloaded !== false) {
         void test(applied);
@@ -161,7 +143,7 @@ export function usePortActions({ drawer, setPorts, onSaved }) {
         const result = await readResult(`/ports/${p.port}`, { method: "DELETE" });
         if (!result.removed) throw new Error("该端口不是可删除的监听配置");
       }
-      saveAlias(p.port, "");
+      if (!saveAlias(p.port, "")) setApplyError("代理已删除，但当前浏览器无法清除名称。");
       setPorts((cur) => removePortById(cur, p.id));
     } catch (error) {
       setApplyError(error.message);
@@ -171,7 +153,6 @@ export function usePortActions({ drawer, setPorts, onSaved }) {
   };
   const locked = !!testing || applying || !!deleting;
   return {
-    aliases,
     testing,
     verification,
     setVerification,

@@ -531,6 +531,96 @@ button,
 .proxy-title strong {
   font-size: 15px;
 }
+.proxy-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.proxy-name button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.proxy-name button:hover {
+  color: var(--cyan);
+  background: var(--surface-3);
+}
+.proxy-dialog {
+  width: min(400px, calc(100vw - 32px));
+  padding: 24px;
+  margin: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.proxy-dialog form,
+.repair-dialog[open] {
+  display: grid;
+  gap: 16px;
+}
+.proxy-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.proxy-dialog p {
+  margin: 0;
+  line-height: 1.6;
+  font-size: 13px;
+  color: var(--muted);
+}
+.proxy-dialog [role="alert"] {
+  color: var(--red);
+}
+.row-warning .repair-action {
+  color: var(--cyan);
+  font-weight: 600;
+}
+.repair-dialog {
+  width: min(470px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+.repair-dialog header p {
+  margin-top: 4px;
+}
+.repair-dialog ul {
+  max-height: 32dvh;
+  overflow: auto;
+  padding: 0 14px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.repair-dialog li,
+.repair-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.repair-dialog li {
+  padding: 12px 0;
+}
+.repair-dialog li + li {
+  border-top: 1px solid var(--line);
+}
+.repair-dialog li svg {
+  flex: none;
+  color: var(--green);
+}
+.repair-dialog li .unmatched {
+  color: var(--amber-bright);
+}
+.repair-dialog footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
 .proxy-route strong {
   font-weight: 500;
 }

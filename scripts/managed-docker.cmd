@@ -25,6 +25,8 @@ docker compose -f "%PPM_COMPOSE%" up -d --no-recreate --wait --wait-timeout 90
 if errorlevel 1 goto failed
 
 :dashboard
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0managed-adb-bridge.ps1" start
+if errorlevel 1 echo ADB 桥接未启动，请检查 Node.js 和桥接配置。设备代理可能尚未恢复。
 if /i not "%~2"=="--no-open" start "" "%PPM_DASHBOARD%"
 exit /b 0
 
@@ -32,6 +34,7 @@ exit /b 0
 echo 正在停止 Docker 管理器和代理内核，保留所有数据...
 docker compose -f "%PPM_COMPOSE%" stop
 if errorlevel 1 goto failed
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0managed-adb-bridge.ps1" stop
 exit /b 0
 
 :failed

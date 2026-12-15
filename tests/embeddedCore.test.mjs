@@ -88,6 +88,7 @@ test('applies a node from an inactive subscription without switching profiles', 
   assert.equal(proxy.password, 'secret')
   const saved = (await embeddedListeners(f.root, { statePath: f.statePath })).find(item => item.port === 17892)
   assert.equal(saved.routeName, '手动选择 · 1 节点')
+  assert.equal(saved.configuredNodeName, '美国 B')
   assert.equal(saved.protocol, 'Mixed')
   assert.deepEqual(saved.nodeIds, [catalogId])
   assert.equal(saved.strategy, 'select')
