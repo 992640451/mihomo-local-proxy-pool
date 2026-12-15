@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-15
+
+- Preview and repair stale node bindings in My Proxies after a subscription refresh. Only unique, exact name matches in the original subscription qualify. Pool order and port settings stay intact. The preview explains missing or ambiguous matches.
+- Use the pencil next to a proxy to rename it in this browser. MuMu and browser access lists show proxy names, ports, nodes and warnings.
+- Disconnecting MuMu checks the Android proxy and ADB tunnel. The manager flags incomplete cleanup and retries automatically. On managed Windows Docker installations, the start and open scripts launch the bridge when configured.
+
 ## [1.6.3] - 2026-12-14
 
 - Device access now has separate MuMu and Browser tabs. Configure the Roxy API port and key under Device access → Browser. You can open the settings from the proxy editor and reload them without losing your draft. For regular browsers, select a proxy and copy its address for manual setup.
