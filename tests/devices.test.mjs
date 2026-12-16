@@ -3,7 +3,7 @@ import test from 'node:test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { AdbClient, parseDevices, reverseTarget, runFile } from '../server/devices/adb.mjs'
+import { AdbClient, deviceError, parseDevices, reverseTarget, runFile } from '../server/devices/adb.mjs'
 import { DeviceStore } from '../server/devices/store.mjs'
 import { DeviceService } from '../server/devices/service.mjs'
 
@@ -29,7 +29,8 @@ async function fixture(t, { previous = 'null', strategy = 'select', protocol = '
     removeReverse: async (serial, port) => { calls.push(['remove', serial, port]); target = null },
     probe: async (serial, port) => { calls.push(['probe', serial, port]); return 'HTTP/1.0 200 OK\r\r\nContent-Type: application/json\r\r\n\r\r\n{"ip":"192.0.2.1","country_code":"JP"}' },
   }
-  const service = new DeviceService({ adb, store, loadCatalog: async () => ({ listeners: [{ port: 17900, protocol, strategy, enabled: true }] }), checkPort: async () => {} })
+  const loadCatalog = async () => ({ listeners: [17900, 17901].map(port => ({ port, protocol, strategy, enabled: true })) })
+  const service = new DeviceService({ adb, store, loadCatalog, checkPort: async () => {} })
   return { service, store, device, adb, calls, get proxy() { return proxy }, get target() { return target }, setProxy: value => { proxy = value }, setTarget: value => { target = value }, setOnline: value => { online = value }, failSetting: () => { failSetting = true } }
 }
 
@@ -163,6 +164,120 @@ test('disconnect checks removal and retries a tunnel left behind by ADB', async 
   await f.service.reconcile()
   assert.equal(f.target, null)
   assert.equal(f.store.bindings[f.device.id].phase, 'disconnected')
+})
+
+test('bridge failures accept the disconnect, escalate after retries and clear on recovery', async t => {
+  const f = await fixture(t)
+  const id = f.device.id
+  await f.service.connect(id, 17900)
+  const discover = f.adb.discover
+  f.adb.discover = async () => { throw deviceError('bridge unavailable', 'BRIDGE_OFFLINE', 503) }
+  assert.deepEqual(await f.service.disconnect(id), { pending: true, disconnected: false })
+  const retry = await f.service.snapshot()
+  assert.equal(retry.recovering, true)
+  assert.equal(retry.discoveryError, null)
+  assert.equal(retry.bindings[0].error, null)
+  assert.equal((await f.service.snapshot()).discoveryError, 'bridge unavailable')
+  f.adb.discover = discover
+  await f.service.reconcile()
+  const recovered = await f.service.snapshot()
+  assert.equal(recovered.recovering, false)
+  assert.equal(recovered.discoveryError, null)
+  assert.equal(recovered.bindings[0].state, 'disconnected')
+})
+
+test('offline pool switch survives restart, restores first and uses only the last request', async t => {
+  const f = await fixture(t)
+  const id = f.device.id
+  await f.service.connect(id, 17900)
+  f.setOnline(false)
+  await f.service.disconnect(id)
+  const checked = []
+  f.service.checkPort = async port => { checked.push(port) }
+  await f.service.connect(id, 17900)
+  assert.deepEqual(await f.service.connect(id, 17901), { connected: false, pending: true })
+  await f.service.queue
+  assert.deepEqual(checked, [])
+  const store = new DeviceStore(f.store.filename)
+  await store.initialize()
+  f.service.store = store
+  f.service.statuses.clear()
+  const pending = (await f.service.snapshot()).bindings[0]
+  assert.equal(pending.state, 'queued')
+  assert.equal(pending.nextPort, 17901)
+  assert.equal(pending.port, 17900)
+  assert.equal(f.target, 'tcp:17900')
+  f.setOnline(true)
+  await f.service.reconcile()
+  assert.deepEqual(f.calls.slice(2), [
+    ['proxy', 'null'], ['remove', f.device.serial, 27900],
+    ['add', f.device.serial, 27900, 17901], ['proxy', '127.0.0.1:27900'],
+  ])
+  assert.deepEqual(checked, [17901])
+  assert.equal(store.bindings[id].nextPort, undefined)
+  assert.equal(store.bindings[id].phase, 'connected')
+  assert.equal(f.target, 'tcp:17901')
+  await f.service.disconnect(id)
+  assert.equal(f.proxy, 'null')
+})
+
+test('canceling a queued connection still cleans up, failed writes do not change intent', async t => {
+  const f = await fixture(t)
+  const id = f.device.id
+  await f.service.connect(id, 17900)
+  f.setOnline(false)
+  await f.service.disconnect(id)
+  await assert.rejects(f.service.connect(id, 18000), { code: 'DEVICE_POOL_UNSUPPORTED' })
+  const save = f.store.save
+  f.store.save = async () => { throw new Error('full') }
+  await assert.rejects(f.service.connect(id, 17901), /full/)
+  assert.equal(f.store.bindings[id].nextPort, undefined)
+  f.store.save = save
+  await f.service.connect(id, 17901)
+  await f.service.disconnect(id)
+  f.setOnline(true)
+  await f.service.reconcile()
+  assert.equal(f.store.bindings[id].phase, 'disconnected')
+  assert.equal(f.store.bindings[id].enabled, false)
+  assert.equal(f.store.bindings[id].nextPort, undefined)
+  assert.equal(f.target, null)
+  assert.equal(f.proxy, 'null')
+})
+
+test('failed cleanup blocks queued connection and manual proxy changes remain protected', async t => {
+  const f = await fixture(t)
+  const id = f.device.id
+  await f.service.connect(id, 17900)
+  f.setOnline(false)
+  await f.service.disconnect(id)
+  await f.service.connect(id, 17901)
+  await f.service.queue
+  f.setOnline(true)
+  const remove = f.adb.removeReverse
+  f.adb.removeReverse = async () => {}
+  await f.service.reconcile()
+  assert.equal(f.target, 'tcp:17900')
+  assert.equal(f.store.bindings[id].nextPort, 17901)
+  f.adb.removeReverse = remove
+  f.setProxy('10.1.1.1:1234')
+  await f.service.reconcile()
+  assert.equal(f.target, null)
+  assert.equal(f.proxy, '10.1.1.1:1234')
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'error')
+})
+
+test('MuMu reboot can reset a missing proxy to :0 before automatic reconnect', async t => {
+  const f = await fixture(t)
+  await f.service.connect(f.device.id, 17900)
+  f.setOnline(false)
+  await f.service.reconcile()
+  assert.equal((await f.service.snapshot()).bindings[0].state, 'waiting')
+  f.setProxy(':0')
+  f.setTarget(null)
+  f.setOnline(true)
+  await f.service.reconcile()
+  assert.equal(f.proxy, '127.0.0.1:27900')
+  assert.equal(f.target, 'tcp:17900')
 })
 
 test('a failed proxy restore still tears down the tunnel and retries the setting', async t => {

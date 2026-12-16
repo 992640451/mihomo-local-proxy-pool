@@ -6,7 +6,10 @@ export function registerDeviceRoutes(app, { service, auditStore, mutationGate })
   const handle = (operation, action) => async (req, res) => {
     try {
       const result = await operation(req)
-      if (action) recordAudit(auditStore, req, { action, targetType: 'device', targetId: req.params.id, message: result.pending ? '已停止自动接入，等待设备上线后恢复原代理设置' : '设备代理操作完成' })
+      if (action) {
+        const pendingMessage = action === 'device.connect' ? '已安排恢复原设置后重新接入' : '已停止自动接入，等待恢复原代理设置'
+        recordAudit(auditStore, req, { action, targetType: 'device', targetId: req.params.id, message: result.pending ? pendingMessage : '设备代理操作完成' })
+      }
       res.set('Cache-Control', 'no-store').json(result)
     } catch (error) {
       if (action) recordAudit(auditStore, req, { action, outcome: 'failure', targetType: 'device', targetId: req.params.id, message: error.message })
