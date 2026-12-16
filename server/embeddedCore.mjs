@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promis
 import path from 'node:path'
 import YAML from 'yaml'
 import { subscriptionDns } from './subscriptions/dns.mjs'
+import { applyZiyoumaoHosts } from './subscriptions/ziyoumao.mjs'
 import { createNodeRepairPlanner } from './subscriptions/nodeRepair.mjs'
 import { buildProxyGroup, LISTENER_TYPES, normalizePortConfig, PORT_STRATEGIES, validatePortConfig } from '../shared/portConfig.js'
 import { SESSION_STRATEGY, nodeFingerprint, publicSession, sessionError } from './proxySessionStore.mjs'
@@ -74,6 +75,7 @@ function defaultOptions(options = {}) {
     listenerHost: options.listenerHost || process.env.EMBEDDED_CORE_LISTENER_HOST || '0.0.0.0',
     controllerAddress: options.controllerAddress || process.env.EMBEDDED_CORE_CONTROLLER_ADDRESS || '0.0.0.0:9090',
     dnsSources: options.dnsSources,
+    entrySync: options.entrySync,
     definitionProvider: typeof options.definitionProvider === 'function' ? options.definitionProvider : null,
     proxySessionStore: options.proxySessionStore || null,
   }
@@ -179,6 +181,8 @@ async function buildConfig(state, definitions, options) {
       udp: true,
     })
   }
+  if (options.entrySync) options.entrySync.apply(definitions, proxies)
+  else await applyZiyoumaoHosts(options.statePath, proxies)
   const dns = options.dnsSources && await subscriptionDns(options.dnsSources(), definitions, proxies)
   return {
     ...(dns ? { dns } : {}),
@@ -196,9 +200,9 @@ async function buildConfig(state, definitions, options) {
   }
 }
 
-async function reloadCore(options) {
+async function reloadCore(options, force = true) {
   if (!options.controllerUrl) return { reloaded: false, reloadRequired: true }
-  const response = await fetch(`${options.controllerUrl.replace(/\/$/, '')}/configs?force=true`, {
+  const response = await fetch(`${options.controllerUrl.replace(/\/$/, '')}/configs?force=${force}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...(options.controllerSecret ? { Authorization: `Bearer ${options.controllerSecret}` } : {}) },
     body: JSON.stringify({ path: options.controllerConfigPath }),
@@ -228,6 +232,10 @@ export async function ensureEmbeddedCore(source, rawOptions = {}) {
   const legacyBackupPath = await backupLegacyState(options)
   const existing = await readState(options)
   const state = existing || (options.definitionProvider ? emptyState() : await migrateState(source, definitions))
+  for (const [port, item] of Object.entries(state.ports)) {
+    const firstApply = rawOptions.portCreationTimes?.get(port)
+    if (!item.createdAt && firstApply) item.createdAt = firstApply
+  }
   const result = await persist(source, state, options, false)
   return { migrated: !existing || Boolean(legacyBackupPath), legacyBackupPath, ports: Object.keys(state.ports).length, configPath: options.configPath, ...result }
 }
@@ -247,10 +255,25 @@ export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {})
     const previous = await Promise.all([options.statePath, options.configPath].map(async filename => {
       try { return await readFile(filename, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
     }))
-    let touched = false
+    let touched = false, entryOnly = false
     try {
-      return await change(async () => {
+      return await change(async entryUpdate => {
         if (!options.controllerUrl) throw new Error('Mihomo Controller 未配置，不能确认订阅配置有效')
+        // Entry rotation must not regenerate DNS, proxy groups or listeners.
+        // Keep the original state file and update only the chosen destinations.
+        if (entryUpdate) {
+          const config = YAML.parse(previous[1])
+          const targets = new Set(entryUpdate.nodeIds.map(id => 'ppm-node-' + id))
+          for (const proxy of config.proxies) {
+            if (targets.delete(proxy.name)) proxy.server = entryUpdate.address
+          }
+          if (targets.size) throw new Error('目标节点已变更，请稍后重试。')
+          entryOnly = true
+          await atomicWrite(options.configPath, YAML.stringify(config))
+          touched = true
+          await reloadCore(options, false)
+          return
+        }
         touched = true
         const state = await readState(options) || emptyState()
         await persist(source, state, options, true)
@@ -259,6 +282,7 @@ export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {})
       if (touched) {
         const failures = []
         for (const [index, filename] of [options.statePath, options.configPath].entries()) {
+          if (entryOnly && index === 0) continue
           try {
             if (previous[index] === null) await unlink(filename).catch(cause => { if (cause.code !== 'ENOENT') throw cause })
             else await atomicWrite(filename, previous[index])
@@ -267,7 +291,7 @@ export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {})
         // Restore the running core too: a timeout/commit failure may occur after
         // the core accepted the candidate. Do not report such a rollback as OK.
         if (previous[1] !== null && !failures.length) {
-          try { await reloadCore(options) } catch { failures.push('核心运行状态') }
+          try { await reloadCore(options, !entryOnly) } catch { failures.push('核心运行状态') }
         }
         if (failures.length) throw new Error(`订阅变更失败；${failures.join('、')}回滚失败，请检查核心和磁盘`, { cause: error })
       }
@@ -329,6 +353,7 @@ export async function embeddedListeners(source, rawOptions = {}) {
     return {
       id: `embedded-listener-${port}`,
       port: Number(port),
+      ...(item.createdAt ? { createdAt: item.createdAt } : {}),
       protocol: ({ mixed: 'Mixed', http: 'HTTP', socks: 'SOCKS5' })[String(LISTENER_TYPES[item.protocol] || '').toLowerCase()] || 'Mixed',
       listen: options.listenerHost,
       routeName: `${PORT_STRATEGIES[item.strategy].label} · ${item.nodeIds.length} 节点`,
@@ -356,6 +381,9 @@ async function writeEmbeddedPort(source, options, previousState, definitions, dr
     portAllowed: value => portAllowed(value, options.portRanges),
   })
   const primary = definitions.find(item => item.id === normalized.nodeId)
+  const previous = previousState.ports[String(numericPort)]
+  if (!previous) normalized.createdAt = Date.now()
+  else if (previous.createdAt) normalized.createdAt = previous.createdAt
   options.proxySessionStore?.assertIdle(numericPort)
   if (normalized.strategy === SESSION_STRATEGY && (!options.proxySessionStore || !options.controllerUrl)) throw sessionError('会话轮换需要受管核心、Controller 和持久化会话存储', 'PROXY_SESSION_UNSUPPORTED', 501)
   const previousConfig = await exists(options.configPath) ? await readFile(options.configPath, 'utf8') : null

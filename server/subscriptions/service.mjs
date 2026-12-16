@@ -27,6 +27,10 @@ export class SubscriptionService {
   }
 
   list() { return this.store.list() }
+  remoteAddress(id) {
+    const item = this.store.get(id, { secrets: true })
+    return item?.sourceType === 'url' ? item.url : null
+  }
   getDefinitions(options) { return this.store.definitions(options) }
   nodeIds(id) { return this.store.nodeIds(id) }
 
@@ -78,16 +82,22 @@ export class SubscriptionService {
     })
   }
 
-  async update(id, patch) {
+  async update(id, patch, { expectedUrl } = {}) {
     patch = { ...patch }
     if (patch.refreshIntervalSeconds !== undefined) patch.refreshIntervalSeconds = normalizeInterval(patch.refreshIntervalSeconds)
     if (patch.priority !== undefined) patch.priority = normalizePriority(patch.priority)
     if (patch.name !== undefined && !String(patch.name).trim()) throw new Error('订阅名称不能为空')
     return this.#change(async () => {
       if (!this.store.get(id)) throw new Error('订阅不存在')
+      if (expectedUrl !== undefined) {
+        if (this.remoteAddress(id) !== expectedUrl) throw new Error('订阅地址已更改，请重新获取')
+        if (this.store.list({ secrets: true }).some(item => item.id !== id && item.url === patch.url)) {
+          throw new Error('该地址已由其他订阅导入')
+        }
+      }
       this.store.update(id, patch)
       if (patch.content) this.#activate(id, String(patch.content))
-      else if (patch.url) await this.#refresh(id)
+      else if (patch.url) await this.#refresh(id, { force: true })
       return this.store.get(id)
     }, error => this.store.recordFailure(id, error.message))
   }
@@ -100,11 +110,13 @@ export class SubscriptionService {
     } finally { this.refreshing.delete(id) }
   }
 
-  async #refresh(id) {
+  async #refresh(id, { force = false } = {}) {
     const subscription = this.store.get(id, { secrets: true })
     if (!subscription) throw new Error('订阅不存在')
     if (!subscription.url) throw new Error('粘贴导入的订阅没有远程地址')
-    const result = await fetchSubscription(subscription.url, { ...this.fetchOptions, etag: subscription.etag, lastModified: subscription.lastModified })
+    const validators = force ? {} : { etag: subscription.etag, lastModified: subscription.lastModified }
+    const result = await fetchSubscription(subscription.url, { ...this.fetchOptions, ...validators })
+    if (force && result.notModified) throw new Error('新地址没有返回订阅内容')
     if (result.notModified) this.store.recordNotModified(id, result)
     else this.#activate(id, result.content, result)
     return this.store.get(id)

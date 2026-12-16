@@ -19,6 +19,7 @@ ARG TARGETPLATFORM
 RUN PPM_BUILD_REVISION="$PPM_BUILD_REVISION" PPM_BUILD_TIME="$PPM_BUILD_TIME" node scripts/write-build-info.mjs --target "${TARGETPLATFORM:-linux}"
 
 FROM node:26.14.0-bookworm-slim AS runtime
+COPY --from=metacubex/mihomo:v1.19.28 /mihomo /usr/local/bin/ppm-probe
 
 ARG PPM_BUILD_REVISION
 ARG PPM_BUILD_TIME

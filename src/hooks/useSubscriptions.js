@@ -16,6 +16,7 @@ export function useSubscriptions(refresh) {
     [preview, setPreview] = useState(null),
     [editing, setEditing] = useState(null);
   const [imported, setImported] = useState(false);
+  const [updated, setUpdated] = useState("");
   const hasInput = !!(mode === "url" ? form.url : form.content).trim();
   let index = 1;
   while (items.some((item) => item.name === "订阅 " + index)) index++;
@@ -32,6 +33,7 @@ export function useSubscriptions(refresh) {
   const run = async (key, action) => {
     setBusy(key);
     setImported(false);
+    setUpdated("");
     setMessage("");
     try {
       await action();
@@ -81,6 +83,13 @@ export function useSubscriptions(refresh) {
       });
       setPreview(null);
     });
+  const finishZiyoumao = (target) => run("ziyoumao", async () => {
+    if (target) setUpdated(target.name);
+    else {
+      setImported(true);
+      setForm({ name: "", url: "", content: "", priority: 0, refreshIntervalSeconds: 3600 });
+    }
+  });
   const openSettings = (item) =>
     setEditing({
       id: item.id,
@@ -117,6 +126,8 @@ export function useSubscriptions(refresh) {
 
   return {
     imported,
+    updated,
+    finishZiyoumao,
     hasInput,
     suggestedName,
     items,

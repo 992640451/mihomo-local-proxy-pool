@@ -69,6 +69,22 @@ export class AuditStore {
     this.prune()
   }
 
+  // Older port configurations lacked a timestamp. Reuse the first successful
+  // apply in the current lifetime, never an earlier use of the same number.
+  portCreationTimes() {
+    const times = new Map()
+    const events = this.db.prepare(`
+      SELECT action, target_id, created_at FROM audit_events
+      WHERE target_type='port' AND outcome='success' AND action IN ('port.apply','port.delete')
+      ORDER BY id
+    `)
+    for (const row of events.iterate()) {
+      if (row.action === 'port.delete') times.delete(row.target_id)
+      else if (!times.has(row.target_id)) times.set(row.target_id, Number(row.created_at))
+    }
+    return times
+  }
+
   record({
     actor = 'local',
     action,

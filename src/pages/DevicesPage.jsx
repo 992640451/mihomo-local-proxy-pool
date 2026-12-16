@@ -3,6 +3,7 @@ import { apiErrorMessage, apiFetch } from '../api.js';
 import { ArrowClockwise, Browser, DeviceMobile, Info } from '@phosphor-icons/react';
 import { BrowserAccess } from '../components/BrowserAccess.jsx';
 import { poolLabel } from '../domain.js';
+import { Select } from '../components/ui.jsx';
 
 async function request(path = '', body) {
   const response = await apiFetch(`/devices${path}`, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -128,16 +129,16 @@ function MuMuAccess({ ports }) {
         {data?.recovering && <p role="status">正在恢复设备连接，将自动重试…</p>}
         {data && !data.devices.length && !data.discoveryError && !data.recovering && <p>等待模拟器启动或真机连接，设备上线后会自动识别。</p>}
         <div className="device-fields">
-          <label>设备<select value={selected} disabled={Boolean(busy)} onChange={event => { setSelected(event.target.value); setPort(''); setDisconnectId(''); setError(''); setNotice(''); }}>
+          <label>设备<Select ariaLabel="设备" value={selected} disabled={Boolean(busy)} onChange={value => { setSelected(value); setPort(''); setDisconnectId(''); setError(''); setNotice(''); }}>
             <option value="">选择设备</option>
             {offlineBindings?.map(item => <option key={item.deviceId} value={item.deviceId}>{item.name}（离线）</option>)}
             {data?.devices.map(item => <option key={item.id} value={item.id}>{item.name || item.model} · {item.serial}{item.state === 'unauthorized' ? '（请允许 USB 调试）' : item.state === 'offline' ? '（离线）' : ''}</option>)}
-          </select></label>
-          <label>代理池<select value={selectedPort} disabled={Boolean(busy) || Boolean(attached)} onChange={event => setPort(event.target.value)}>
+          </Select></label>
+          <label>代理池<Select ariaLabel="代理池" value={selectedPort} disabled={Boolean(busy) || Boolean(attached)} onChange={setPort}>
             <option value="">选择代理池</option>
             {data?.pools.map(item => <option key={item.port} value={String(item.port)}>{labelFor(item)}</option>)}
             {selectedPort && !available && <option value={selectedPort} disabled>{labelFor({ port: selectedPort })}（不可用）</option>}
-          </select></label>
+          </Select></label>
         </div>
         {data && !data.pools.length && <p className="observation-note">请在「我的代理」中启用 HTTP 或 Mixed 代理。MuMu 暂不支持会话轮换。</p>}
         {device && !device.stable && device.state === 'device' && <p className="observation-note">此设备标识不稳定，重启后可能需要重新选择接入。</p>}

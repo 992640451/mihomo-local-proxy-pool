@@ -82,20 +82,7 @@ export function Icon({ name, size = 18 }) {
   );
 }
 
-export function Select({ value, onChange, children, ariaLabel }) {
-  return (
-    <label className="select-wrap">
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-label={ariaLabel}
-      >
-        {children}
-      </select>
-      <span className="select-arrow">⌄</span>
-    </label>
-  );
-}
+export { Select } from "./Select.jsx";
 
 export function PageHead({ eyebrow, title, description, action }) {
   return (

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+  <clipPath id="disc"><circle cx="50" cy="50" r="50"/></clipPath>
+  <g clip-path="url(#disc)">
+    <defs>
+      <g transform="scale(2.6)" id="point"><path id="star" fill="#fff" d="M0 -1 .225 -.309 .951 -.309 .364 .118 .588 .809 0 .382 -.588 .809 -.364 .118 -.951 -.309 -.225 -.309Z"/></g>
+      <g id="six"><use href="#point" x="4.5"/><use href="#point" x="13.3"/><use href="#point" x="22.1"/><use href="#point" x="30.9"/><use href="#point" x="39.7"/><use href="#point" x="48.5"/></g>
+      <g id="five"><use href="#point" x="8.9"/><use href="#point" x="17.7"/><use href="#point" x="26.5"/><use href="#point" x="35.3"/><use href="#point" x="44.1"/></g>
+    </defs>
+    <path fill="#bd3342" d="M0 0h100v100H0z"/>
+    <path stroke="#fff" stroke-width="1" transform="scale(1 7.6923077)" d="M0 1.5h100M0 3.5h100M0 5.5h100M0 7.5h100M0 9.5h100M0 11.5h100"/>
+    <rect width="53" height="53.846" fill="#213972"/>
+    <use href="#six" y="4.0"/>
+    <use href="#five" y="9.7"/>
+    <use href="#six" y="15.4"/>
+    <use href="#five" y="21.1"/>
+    <use href="#six" y="26.8"/>
+    <use href="#five" y="32.5"/>
+    <use href="#six" y="38.2"/>
+    <use href="#five" y="43.9"/>
+    <use href="#six" y="49.6"/>
+  </g>
+</svg>

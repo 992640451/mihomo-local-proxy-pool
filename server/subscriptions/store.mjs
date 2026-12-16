@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isZiyoumaoAddress } from '../../shared/ziyoumao.js'
 import { hasColumn, openMigratedDatabase } from '../database/migrations.mjs'
 import { SecretBox } from './crypto.mjs'
 import { redactText } from '../security/redaction.mjs'
@@ -75,7 +76,8 @@ export class SubscriptionStore {
   #subscription(row, secrets) {
     const url = row.url_encrypted ? this.box.decrypt(row.url_encrypted) : null
     return {
-      id: row.id, name: row.name, sourceType: row.source_type,
+      id: row.id, sourceType: row.source_type,
+      name: !secrets && row.name === '自由猫' && isZiyoumaoAddress(url) ? '第三方代理软件' : row.name,
       url: secrets ? url : (url ? maskUrl(url) : null), enabled: Boolean(row.enabled),
       priority: Number(row.priority || 0),
       refreshIntervalSeconds: row.refresh_interval_seconds, etag: row.etag, lastModified: row.last_modified,

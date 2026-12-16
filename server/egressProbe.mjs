@@ -51,6 +51,17 @@ export async function probeProxyEgress({ host, port, protocol = 'Mixed', lookupU
   }
 }
 
+// Undici reports several network failures as "fetch failed". Keep the reason
+// without forwarding socket addresses or certificate details to the UI.
+function probeFailure(error) {
+  const code = error.cause?.code || error.code
+  if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return '出口连接被中断'
+  if (code === 'ECONNREFUSED') return '代理拒绝连接'
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return '代理地址解析失败'
+  if (error.name === 'TimeoutError' || code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return '出口请求超时'
+  return error.message
+}
+
 export async function verifyProxyPool({ host, port, protocol = 'Mixed', attempts = 8, timeoutMs = 10000, signal, probe = probeProxyEgress }) {
   const numericAttempts = Number(attempts)
   if (!Number.isInteger(numericAttempts) || numericAttempts < 2 || numericAttempts > 20) throw new Error('轮询验证次数必须是 2–20 的整数')
@@ -63,7 +74,7 @@ export async function verifyProxyPool({ host, port, protocol = 'Mixed', attempts
       samples.push({ attempt, ok: true, ...result })
     } catch (error) {
       signal?.throwIfAborted()
-      samples.push({ attempt, ok: false, error: error.message, latencyMs: Date.now() - started, checkedAt: new Date().toISOString() })
+      samples.push({ attempt, ok: false, error: probeFailure(error), latencyMs: Date.now() - started, checkedAt: new Date().toISOString() })
     }
   }
   const successful = samples.filter(sample => sample.ok)

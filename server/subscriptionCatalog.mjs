@@ -3,27 +3,16 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import YAML from 'yaml'
 import { strategyFromProxyGroup, strategyOptionsFromProxyGroup } from '../shared/portConfig.js'
+import { classifyCountry } from './subscriptions/regions.mjs'
 
-const COUNTRIES = [
-  ['香港','HK','🇭🇰'],['日本','JP','🇯🇵'],['美国','US','🇺🇸'],['新加坡','SG','🇸🇬'],['台湾','TW','🇹🇼'],
-  ['巴西','BR','🇧🇷'],['韩国','KR','🇰🇷'],['德国','DE','🇩🇪'],['英国','GB','🇬🇧'],['加拿大','CA','🇨🇦'],
-  ['澳大利亚','AU','🇦🇺'],['澳洲','AU','🇦🇺'],['法国','FR','🇫🇷'],['荷兰','NL','🇳🇱'],['俄罗斯','RU','🇷🇺'],
-  ['印度','IN','🇮🇳'],['南非','ZA','🇿🇦'],['迪拜','AE','🇦🇪'],['阿联酋','AE','🇦🇪'],['智利','CL','🇨🇱'],
-  ['墨西哥','MX','🇲🇽'],['西班牙','ES','🇪🇸'],['瑞士','CH','🇨🇭'],['马来西亚','MY','🇲🇾'],['泰国','TH','🇹🇭'],
-  ['越南','VN','🇻🇳'],['菲律宾','PH','🇵🇭'],['印尼','ID','🇮🇩'],['土耳其','TR','🇹🇷'],['意大利','IT','🇮🇹'],
-]
-
-export function classifyCountry(name) {
-  const hit = COUNTRIES.find(([keyword]) => name.includes(keyword))
-  if (!hit) return { country: '其他', code: 'ZZ', flag: '🌐' }
-  return { country: hit[0] === '澳洲' ? '澳大利亚' : hit[0] === '迪拜' ? '阿联酋' : hit[0], code: hit[1], flag: hit[2] }
-}
+export { classifyCountry }
 
 export function buildNativeCatalog(subscriptions, definitions) {
+  const names = new Map(subscriptions.map(item => [item.id, item.name]))
   const active = definitions.filter(item => item.active !== false)
   const nodes = active.map(item => {
     const name = String(item.raw?.name || ''), geo = classifyCountry(name)
-    return { id: item.id, providerId: item.providerId, provider: item.provider, name, city: geo.country, ...geo, delay: null, healthy: null }
+    return { id: item.id, providerId: item.providerId, provider: names.get(item.providerId) ?? item.provider, name, city: geo.country, ...geo, delay: null, healthy: null }
   })
   const countries = [...new Map(nodes.map(node => [node.code, { name: node.country, code: node.code, flag: node.flag, count: 0 }])).values()]
   countries.forEach(country => { country.count = nodes.filter(node => node.code === country.code).length })

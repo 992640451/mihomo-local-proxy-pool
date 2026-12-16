@@ -5,6 +5,7 @@ export const DEFAULT_PORT_SPECS = [
 ]
 
 import { buildProxyGroup, DEFAULT_STRATEGY_OPTIONS, normalizePortConfig, PORT_STRATEGIES, portNodeIds } from '../shared/portConfig.js'
+import { regionCode, regionName } from '../shared/regions.js'
 
 export { DEFAULT_STRATEGY_OPTIONS, PORT_STRATEGIES, portNodeIds }
 
@@ -71,6 +72,30 @@ export function filterPorts(ports, filters, nodes = []) {
 
 export function filterEnrichedPorts(ports, filters) {
   return ports.filter(portMatcher(filters))
+}
+
+export const PORT_SORT_OPTIONS = {
+  'port-asc': '端口从小到大',
+  'port-desc': '端口从大到小',
+  'newest': '最新创建优先',
+  'oldest': '最早创建优先',
+  'name': '按代理名称',
+}
+
+export function sortPorts(ports, order = 'port-asc') {
+  const byName = order === 'name' ? new Intl.Collator('zh-CN', { numeric: true }) : null
+  return [...ports].sort((a, b) => {
+    const portOrder = Number(a.port) - Number(b.port)
+    if (order === 'port-desc') return -portOrder
+    if (byName) return byName.compare(proxyName(a), proxyName(b)) || portOrder
+    if (order === 'newest' || order === 'oldest') {
+      const knownA = Number.isSafeInteger(a.createdAt) && a.createdAt > 0
+      const knownB = Number.isSafeInteger(b.createdAt) && b.createdAt > 0
+      if (knownA !== knownB) return knownA ? -1 : 1
+      if (knownA && a.createdAt !== b.createdAt) return order === 'newest' ? b.createdAt - a.createdAt : a.createdAt - b.createdAt
+    }
+    return portOrder
+  })
 }
 
 function portMatcher(filters) {
@@ -140,6 +165,24 @@ export function buildMihomoPortConfig(rawPort, nodes = []) {
 
 export function removePortById(ports, id) { return ports.filter(item => item.id !== id) }
 
+const PORT_TONES = ['teal', 'rose', 'indigo', 'olive', 'blue', 'violet', 'orange', 'cyan']
+
+export function proxyMark(port) {
+  const nodes = port.nodes || []
+  const currentId = port.proxySession?.nodeId || port.activeNodeId
+  const firstCode = regionCode(nodes[0]?.code)
+  const mixed = nodes.some(node => regionCode(node.code) !== firstCode)
+  const current = currentId ? nodes.find(node => node.id === currentId) : null
+  const node = port.isGlobal ? null : current || (!mixed && (port.node || nodes[0]))
+  const code = regionCode(node?.code)
+  return {
+    code,
+    region: port.isGlobal ? '全局代理' : node?.country || (code !== 'ZZ' ? regionName(code) : mixed ? '多地区' : '未知地区'),
+    tone: PORT_TONES[Number(port.port) % PORT_TONES.length],
+    suffix: String(port.port).slice(-2).padStart(2, '0'),
+  }
+}
+
 export function proxyName(port) {
   if (port.alias) return port.alias
   if (port.isGlobal) return '全局代理'
@@ -165,9 +208,12 @@ export function changeSelection(draft, nodeIds, automatic) {
 export function connectionSummary(result) {
   const exit = result.distribution[0]
   const state = !result.successes ? 'offline' : result.failures ? 'partial' : 'online'
+  const errors = [...new Set((result.samples || []).filter(s => !s.ok).map(s => s.error))]
+  const reasons = errors.filter(reason => /^(出口连接被中断|代理拒绝连接|代理地址解析失败|出口请求超时|出口地理信息查询失败：HTTP \d{3})$/.test(reason))
+  const failure = reasons.length ? reasons.join('、') : '出口请求失败'
   return {
     state, checkedAt: result.checkedAt, latencyMs: exit?.averageLatencyMs,
-    country: exit?.country, detail: state === 'offline' ? '端口已打开，但出口请求失败。请检查节点或稍后重试。'
+    country: exit?.country, detail: state === 'offline' ? `本地端口已打开，${failure}（0/${result.attempts} 成功）。`
       : state === 'partial' ? `仅 ${result.successes}/${result.attempts} 次请求成功，请检查节点。` : '',
   }
 }

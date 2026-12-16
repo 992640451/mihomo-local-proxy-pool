@@ -4,7 +4,8 @@ import { redactText } from '../security/redaction.mjs'
 import { ObservationError } from './controller.mjs'
 
 export class ObservationService {
-  constructor({ store, controller, loadCatalog, verifyPool, probeHost, auditStore, mutationGate, enabled = true, clock = Date.now }) {
+  constructor({ store, controller, loadCatalog, verifyPool, probeHost, auditStore, mutationGate, enabled = true, clock = Date.now, onPortFailure }) {
+    this.onPortFailure = onPortFailure
     Object.assign(this, { store, controller, loadCatalog, verifyPool, probeHost, auditStore, mutationGate, enabled, clock })
     this.active = null
     this.pending = null
@@ -133,6 +134,7 @@ export class ObservationService {
           configuration: { protocol: port.protocol, strategy: port.strategy, nodeIds: port.nodeIds },
           errors: result.samples.filter(sample => !sample.ok).map(sample => redactText(sample.error).slice(0, 512)) })
         portResults.push(result)
+        if (!result.successes && result.failures >= 2) this.onPortFailure?.(port)
         progress(result.failures > 0)
       }
       signal.throwIfAborted()

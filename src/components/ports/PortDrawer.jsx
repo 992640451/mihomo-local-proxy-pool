@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, Select } from "../ui.jsx";
+import { RegionFlag } from "../RegionFlag.jsx";
 import { RoxyPortBinding } from "../RoxyPortBinding.jsx";
 import {
   PORT_STRATEGIES,
@@ -187,7 +188,7 @@ export function PortDrawer({
             <Select ariaLabel="筛选地区" value={country} onChange={setCountry}>
               <option>全部国家</option>
               {countries.map((c) => (
-                <option key={c.code}>{c.name}</option>
+                <option key={c.code} data-region={c.code}>{c.name}</option>
               ))}
             </Select>
           </div>
@@ -215,7 +216,7 @@ export function PortDrawer({
                   <span className="checkbox">
                     <Icon name="check" size={11} />
                   </span>
-                  <span className="flag">{node.flag}</span>
+                  <RegionFlag code={node.code} />
                   <span className="node-copy">
                     <strong>{node.name}</strong>
                     <small>
@@ -265,7 +266,7 @@ export function PortDrawer({
               {selectedNodes.map((node, index) => (
                 <div className={`pool-node${node.unavailable ? " unavailable" : ""}`} key={node.id}>
                   <b>{index === 0 ? "主" : index}</b>
-                  <span className="flag">{node.unavailable ? "!" : node.flag}</span>
+                  {node.unavailable ? <span className="flag">!</span> : <RegionFlag code={node.code} />}
                   <span className="node-copy">
                     <strong>{node.name}</strong>
                     <small>
@@ -325,7 +326,7 @@ export function PortDrawer({
               </label>
               <label className="field">
                 <span>协议</span>
-                <Select value={draft.protocol} onChange={(protocol) => update({ protocol })}>
+                <Select ariaLabel="代理协议" value={draft.protocol} onChange={(protocol) => update({ protocol })}>
                   <option>Mixed</option>
                   <option>HTTP</option>
                   <option>SOCKS5</option>

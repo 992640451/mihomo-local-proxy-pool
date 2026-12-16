@@ -3,6 +3,7 @@ import { ArrowRight, LockSimple, LinkSimple } from '@phosphor-icons/react';
 import { apiErrorMessage, apiFetch } from '../api.js';
 import { ProxyAddressCopy } from './ports/ProxyAddressCopy.jsx';
 import { poolLabel } from '../domain.js';
+import { Select } from './ui.jsx';
 
 async function roxyConfig(options) {
   const response = await apiFetch('/browser/roxy/config', options);
@@ -119,11 +120,11 @@ function ManualBrowserAccess({ ports, navigate }) {
     </div>
     {current ? <div className="device-fields manual-proxy">
       <label>代理地址
-        <select value={current.port} onChange={event => { setSelected(event.target.value); setNotice(null); }}>
+        <Select ariaLabel="代理地址" value={current.port} onChange={value => { setSelected(value); setNotice(null); }}>
           {available.map(port => <option key={port.port} value={port.port}>
             {poolLabel(port, { address: true })}
           </option>)}
-        </select>
+        </Select>
       </label>
       <ProxyAddressCopy key={current.port} port={current} onNotice={setNotice} />
     </div> : <div className="device-actions">

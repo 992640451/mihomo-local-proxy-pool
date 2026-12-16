@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+  <clipPath id="disc"><circle cx="50" cy="50" r="50"/></clipPath>
+  <g clip-path="url(#disc)">
+    <defs><path id="star" fill="#fff" d="M0 -1 .225 -.309 .951 -.309 .364 .118 .588 .809 0 .382 -.588 .809 -.364 .118 -.951 -.309 -.225 -.309Z"/></defs>
+    <path fill="#ed2939" d="M0 0h100v50H0z"/><path fill="#fff" d="M0 50h100v50H0z"/>
+    <circle fill="#fff" cx="40" cy="27" r="18"/><circle fill="#ed2939" cx="48" cy="25" r="17"/>
+    <use href="#star" transform="translate(48 15) scale(4.3)"/>
+    <use href="#star" transform="translate(58 23) scale(4.3)"/>
+    <use href="#star" transform="translate(54 35) scale(4.3)"/>
+    <use href="#star" transform="translate(42 35) scale(4.3)"/>
+    <use href="#star" transform="translate(38 23) scale(4.3)"/>
+  </g>
+</svg>

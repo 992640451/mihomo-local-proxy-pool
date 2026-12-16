@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiErrorMessage, apiFetch } from '../api.js'
+import { Select } from './ui.jsx'
 
 async function jsonRequest(path, options) {
   const response = await apiFetch(path, options), payload = await response.json()
@@ -82,14 +83,14 @@ export function RoxyPortBinding({ port, value, onChange }) {
       <p>请前往「<a href="?page=devices&section=browser" target="_blank" rel="noopener">设备接入 → 浏览器</a>」填写 API 端口和 API Key。连接后，回到这里重新读取配置。</p>
       <button type="button" className="action-btn" onClick={() => setReload(value => value + 1)}>重新读取配置</button>
     </div> : <>
-      <label className="field wide"><span>团队 / 项目</span><select value={pair} onChange={event => { setPair(event.target.value); onChange(null) }}>
+      <label className="field wide"><span>团队 / 项目</span><Select ariaLabel="团队 / 项目" value={pair} onChange={next => { setPair(next); onChange(null) }}>
         <option value="">不绑定 Roxy 窗口</option>
         {workspaces.map(item => <option key={pairValue(item)} value={pairValue(item)}>{item.workspaceName}{item.projectName ? ` / ${item.projectName}` : ''}</option>)}
-      </select></label>
-      {selectedWorkspace && <label className="field wide"><span>浏览器窗口</span><select value={value?.dirId || ''} disabled={windowsBusy} onChange={event => chooseWindow(event.target.value)}>
+      </Select></label>
+      {selectedWorkspace && <label className="field wide"><span>浏览器窗口</span><Select ariaLabel="浏览器窗口" value={value?.dirId || ''} disabled={windowsBusy} onChange={chooseWindow}>
         <option value="">{windowsBusy ? '正在读取窗口…' : '请选择窗口'}</option>
         {windows.map(item => <option key={item.dirId} value={item.dirId}>{item.windowName}{item.windowSortNum !== null ? ` · #${item.windowSortNum}` : ''}{item.windowRemark ? ` · ${item.windowRemark}` : ''}</option>)}
-      </select></label>}
+      </Select></label>}
       {value?.dirId && <label className="toggle-row"><span><strong>启动前同步代理</strong><small>自动将此窗口设置为 127.0.0.1:{port}</small></span><input type="checkbox" checked={value.syncProxy !== false} onChange={event => onChange({ ...value, syncProxy: event.target.checked })} /><i /></label>}
       <details className="roxy-manual-fields"><summary>窗口无法自动读取时手动填写</summary>
         <div className="field-row"><label className="field"><span>团队 ID</span><input value={manual.workspaceId} onChange={event => setManual(current => ({ ...current, workspaceId: event.target.value }))} /></label><label className="field"><span>项目 ID（可选）</span><input value={manual.projectId} onChange={event => setManual(current => ({ ...current, projectId: event.target.value }))} /></label></div>

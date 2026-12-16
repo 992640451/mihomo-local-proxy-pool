@@ -9,6 +9,7 @@ import { registerAuditRoutes } from '../routes/audit.mjs'
 import { registerPortRoutes } from '../routes/ports.mjs'
 import { registerReliabilityRoutes } from '../routes/reliability.mjs'
 import { registerSubscriptionRoutes } from '../routes/subscriptions.mjs'
+import { registerZiyoumaoRoutes } from '../routes/ziyoumao.mjs'
 import { registerHealthRoute, registerRuntimeRoute } from '../routes/system.mjs'
 import { RECOVERY_MAX_REQUEST_BYTES } from '../../shared/recoveryLimits.js'
 import { createOriginGuard, securityHeaders } from '../security/http.mjs'
@@ -60,6 +61,7 @@ export function createApp(config, stores, services) {
   registerTokenRoutes(app, { tokenStore, configured: auth.configured, auditStore })
   registerBrowserRoutes(app, { service: roxyService, auditStore, mutationGate })
   registerDeviceRoutes(app, { service: deviceService, auditStore, mutationGate })
+  registerZiyoumaoRoutes(app, { subscriptionService, auditStore, mutationGate, entrySync: services.entrySync })
 
   // Only explicitly allowlisted operations are exposed under /api/v1.
   const api = versionedRegistrar(app, { auditStore })

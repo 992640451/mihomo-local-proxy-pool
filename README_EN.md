@@ -168,7 +168,19 @@ The management service is ready when the response contains `status: ok`.
 
 Test node latency under **订阅与节点 → 节点列表**. View verification history or enable scheduled checks under **高级工具 → 运行监控**.
 
+Home and My proxies sort by ascending port by default. You can also sort by creation time, name or descending port. The browser remembers your choice. The two digits next to the flag are the end of the port number. Flags indicate regions inferred from node labels. Mixed pools follow the session or active node and show a globe when the region is unknown. Use the connection test to check the actual exit.
+
 For connection-based rotation, select at least two nodes and choose **Connection round robin**. Rotation applies to new connections; an established TCP connection does not move between nodes.
+
+### Import from a supported third-party proxy client
+
+Under **Add subscription → 第三方代理软件**, choose **获取当前订阅**. Select a profile if prompted, review the preview, then import or copy its URL. The selection expires in five minutes. Keep URLs private because they contain access tokens. If your token changes, use **重新获取地址** on the existing subscription.
+
+Windows detects the current user's database under `%APPDATA%` or `%LOCALAPPDATA%`. Managed Docker mounts only the detected database read-only. To override the path, set `PPM_ZIYOUMAO_DB` in the local `.env` to an absolute path to `database.sqlite`, or use `off` to disable detection. Restart the manager and bridge after changes. You can also select a database of up to 4 MB for temporary parsing on a trusted server.
+
+For supported Trojan nodes with SNI, Windows checks the local client's active connection at startup and every minute. Managed Docker uses the Windows bridge described below. After an upgrade, update the local project scripts and restart the bridge separately. Uploading a database from another computer does not provide live connections.
+
+The manager checks for a unique account, node and connection before probing a candidate in an isolated core. It retains working routes, keeps verified standby addresses for up to 24 hours, and attempts rollback if verification after switching fails. Use **立即同步** for a manual check or pause automatic checks without removing the cache. The account-specific cache stays on the local machine and is excluded from configuration exports.
 
 ## Connect your app
 

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  ArrowsDownUp,
   CaretDown,
   DotsThree,
-  GlobeHemisphereEast,
   PencilSimple,
   Plus,
   Pulse,
@@ -15,12 +15,23 @@ import { PortDrawer } from "../components/ports/PortDrawer.jsx";
 import { RenameProxyDialog } from "../components/ports/RenameProxyDialog.jsx";
 import { RepairNodesDialog } from "../components/ports/RepairNodesDialog.jsx";
 import { ProxyAddressCopy } from "../components/ports/ProxyAddressCopy.jsx";
+import { ProxyMark } from "../components/ports/ProxyMark.jsx";
 import { Menu } from "../components/ports/Menu.jsx";
 import { ListenerCheck } from "../components/ports/ListenerCheck.jsx";
 import { PoolVerificationDialog } from "../components/ports/PoolVerificationDialog.jsx";
 import { usePortActions } from "../hooks/usePortActions.js";
 import { OverviewPage } from "./OverviewPage.jsx";
-import { filterEnrichedPorts, proxyName } from "../domain.js";
+import { filterEnrichedPorts, PORT_SORT_OPTIONS, proxyName, sortPorts } from "../domain.js";
+
+const sortKey = "ppm:portSort";
+
+function savedSort() {
+  try {
+    const value = localStorage.getItem(sortKey);
+    if (Object.hasOwn(PORT_SORT_OPTIONS, value)) return value;
+  } catch {}
+  return "port-asc";
+}
 
 const EMPTY_FILTERS = {
   provider: "全部订阅",
@@ -32,6 +43,17 @@ const EMPTY_FILTERS = {
 export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, openCreate, saveAlias, refresh }) {
   const { nodes, providers, countries } = catalog;
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [order, setOrder] = useState(savedSort);
+  const sortControl = (
+    <Select ariaLabel="代理排序" icon={ArrowsDownUp} value={order} onChange={(value) => {
+      setOrder(value);
+      try { localStorage.setItem(sortKey, value); } catch {}
+    }}>
+      {Object.entries(PORT_SORT_OPTIONS).map(([key, label]) => (
+        <option key={key} value={key}>{label}</option>
+      ))}
+    </Select>
+  );
   const [drawer, setDrawer] = useState({ open: Boolean(openCreate), mode: "new" });
   const {
     testing,
@@ -66,14 +88,9 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
   const renaming = ports.find((p) => p.id === renameId);
   const selected = ports.find((p) => p.id === drawer.id);
   const visible = useMemo(() => {
-    const priority = (p) =>
-      p.port === recent ? 0 : p.nodeWarning || p.listenerCheck?.detail ? 1 : p.isGlobal ? 3 : 2;
-    if (!home)
-      return filterEnrichedPorts(ports, filters).sort(
-        (a, b) => Number(b.port === recent) - Number(a.port === recent),
-      );
-    return [...ports].sort((a, b) => priority(a) - priority(b)).slice(0, 5);
-  }, [home, ports, filters, recent]);
+    if (home) return sortPorts(ports, order).slice(0, 5);
+    return sortPorts(filterEnrichedPorts(ports, filters), order);
+  }, [home, ports, filters, order]);
   const create = () => {
     if (!nodes.length) return navigate("subscriptions");
     setApplyError("");
@@ -155,6 +172,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
           {home ? (
             <header>
               <h2>常用代理</h2>
+              {sortControl}
               <button className="link-action" onClick={() => navigate("ports")}>
                 查看全部 ({ports.length}) <ArrowRight />
               </button>
@@ -170,6 +188,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                   onChange={(e) => setFilters({ ...filters, query: e.target.value })}
                 />
               </label>
+              {sortControl}
               <button
                 className="action-btn"
                 aria-expanded={showFilters}
@@ -198,7 +217,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                   >
                     <option>全部国家</option>
                     {countries.map((c) => (
-                      <option key={c.code}>{c.name}</option>
+                      <option key={c.code} data-region={c.code}>{c.name}</option>
                     ))}
                   </Select>
                   <Select
@@ -248,13 +267,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
               return (
                 <article className="proxy-row" key={p.id}>
                   <div className="proxy-title">
-                    <span className="region-mark">
-                      {p.node?.code && p.node.code.length === 2 ? (
-                        p.node.code
-                      ) : (
-                        <GlobeHemisphereEast size={23} />
-                      )}
-                    </span>
+                    <ProxyMark port={p} />
                     <div>
                       <div className="proxy-name">
                         <strong title={proxyName(p)}>{proxyName(p)}</strong>
@@ -343,6 +356,9 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                   {(p.nodeWarning || (!busy && p.listenerCheck?.detail)) && (
                     <div className="row-warning">
                       {p.nodeWarning || p.listenerCheck.detail}
+                      {!p.nodeWarning && !p.isGlobal && !p.proxySession && p.listenerCheck?.state === "offline" && (
+                        <button className="link-action" disabled={locked} onClick={() => edit(p)}>切换节点</button>
+                      )}
                       {p.nodeWarning && p.nodeRepair && (
                         <button className="link-action repair-action" disabled={locked || !!p.proxySession}
                           title={p.proxySession ? "请先结束当前会话" : "仅在原订阅中匹配同名节点"}

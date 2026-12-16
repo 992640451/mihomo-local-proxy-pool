@@ -15,7 +15,7 @@ import {
   Devices,
 } from "@phosphor-icons/react";
 import { apiFetch } from "./api.js";
-import { Icon } from "./components/ui.jsx";
+import { Icon, Select } from "./components/ui.jsx";
 import { useCatalog } from "./hooks/useCatalog.js";
 import { useProxyAliases } from "./hooks/useProxyAliases.js";
 import { LogsPage } from "./pages/LogsPage.jsx";
@@ -43,30 +43,29 @@ const tools = [
   ["logs", "操作记录", ClockCounterClockwise],
 ];
 const pages = [...mainNavigation, ...tools, ["nodes", "节点列表"]];
-const themes = { system: ["跟随系统", Desktop], light: ["浅色", Sun], dark: ["深色", Moon] };
+const themes = { system: "跟随系统", light: "浅色", dark: "深色" };
 
 function Appearance() {
   const [theme, setTheme] = useState(localStorage.getItem("ppm:theme") || "system");
-  const Symbol = themes[theme]?.[1] || Desktop;
   return (
-    <label className="theme-choice">
-      <Symbol size={18} />
-      <select
-        aria-label="外观主题"
+    <div className="theme-choice">
+      <Select
+        ariaLabel="外观主题"
+        icons={{ system: Desktop, light: Sun, dark: Moon }}
         value={theme}
-        onChange={(e) => {
-          setTheme(e.target.value);
-          localStorage.setItem("ppm:theme", e.target.value);
-          document.documentElement.dataset.theme = e.target.value;
+        onChange={(next) => {
+          setTheme(next);
+          localStorage.setItem("ppm:theme", next);
+          document.documentElement.dataset.theme = next;
         }}
       >
-        {Object.entries(themes).map(([id, [name]]) => (
+        {Object.entries(themes).map(([id, name]) => (
           <option value={id} key={id}>
             {name}
           </option>
         ))}
-      </select>
-    </label>
+      </Select>
+    </div>
   );
 }
 

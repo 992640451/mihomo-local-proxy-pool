@@ -4,13 +4,9 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { run } from '../server/updates/process.mjs'
 import { readJson, writeJson } from '../server/updates/files.mjs'
+import { daemonPath, syncZiyoumaoMount } from './ziyoumao-mount.mjs'
 
 const projectRoot = process.cwd()
-// Docker Desktop reports drive paths to the Windows client; the Linux worker
-// needs the corresponding daemon path for subsequent Compose operations.
-function daemonPath(value) {
-  return /^[A-Za-z]:[\\/]/.test(value || '') ? `/run/desktop/mnt/host/${value[0].toLowerCase()}/${value.slice(3).replaceAll('\\', '/')}` : value
-}
 const baseArgs = ['compose']
 let start = false
 let updaterImage = 'proxy-port-manager-updater:1', buildUpdater = true
@@ -62,13 +58,15 @@ if (existing) {
   // Apply password resets without overwriting the web-selected image or data mounts.
   const source = config.services[appName].environment
   const target = saved.services[appName].environment
-  if (start && Number(source.AUTH_SESSION_VERSION) > Number(target.AUTH_SESSION_VERSION)) {
+  const mountChanged = syncZiyoumaoMount(saved.services[appName])
+  const resetAuth = start && Number(source.AUTH_SESSION_VERSION) > Number(target.AUTH_SESSION_VERSION)
+  if (resetAuth) {
     for (const key of ['AUTH_USERNAME', 'AUTH_PASSWORD_SALT', 'AUTH_PASSWORD_SCRYPT', 'AUTH_SESSION_VERSION']) {
       if (!source[key]) throw new Error('管理凭据不完整，请检查 .env')
       target[key] = source[key]
     }
-    await writeJson(configFile, saved)
   }
+  if (mountChanged || resetAuth) await writeJson(configFile, saved)
   await startManaged()
   console.log('已启动受管部署，保留网页更新选中的镜像和数据卷。')
   process.exit(0)
@@ -105,6 +103,7 @@ for (const service of ['proxy-port-manager', 'mihomo-core']) {
 }
 if (!mounts.length) throw new Error('未识别到持久化数据卷')
 const app = config.services['proxy-port-manager']
+syncZiyoumaoMount(app)
 const expectedPaths = ['SUBSCRIPTION_DB', 'AUTH_SESSION_DB', 'AUDIT_DB', 'OBSERVABILITY_DB', 'API_TOKEN_DB', 'EMBEDDED_CORE_STATE_PATH', 'EMBEDDED_CORE_CONFIG_PATH']
 for (const key of expectedPaths) {
   const value = app.environment?.[key]

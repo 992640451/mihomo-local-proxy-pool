@@ -25,6 +25,8 @@ export class BridgeClient {
   }
 
   discover() { return this.request('discover') }
+  selection() { return this.request('entrySelection') }
+  address(query) { return this.request('entryAddress', query) }
   checkPort(port) { return this.request('checkPort', port) }
   getProxy(serial) { return this.request('getProxy', serial) }
   setProxy(serial, value) { return this.request('setProxy', serial, value) }

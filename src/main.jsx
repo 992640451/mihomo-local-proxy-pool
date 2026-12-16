@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import './styles.css'
 import './workspace.css'
+import './choices.css'
 
 document.documentElement.dataset.theme = localStorage.getItem('ppm:theme') || 'system'
 

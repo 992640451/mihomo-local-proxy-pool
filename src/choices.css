@@ -1,0 +1,140 @@
+/* Import methods and shared single-choice menus */
+.import-methods {
+  display: flex;
+  gap: 6px;
+  padding: 6px 24px 12px;
+  flex-wrap: wrap;
+}
+.import-methods button, .select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--surface);
+  color: var(--secondary);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  white-space: nowrap;
+  font-size: 13px;
+  min-height: 38px;
+  padding: 0 13px;
+}
+.import-methods button {
+  font-size: 14px;
+  font-weight: 550;
+  min-height: 41px;
+  padding-inline: 18px;
+  border-radius: 10px;
+}
+.import-methods button:hover:not(:disabled), .select-trigger:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.import-methods button[aria-pressed="true"],
+.import-methods button[aria-pressed="true"]:hover:not(:disabled) {
+  background: light-dark(#fff4e9, #392b21);
+  border-color: light-dark(#ffbe88, #b57238);
+  color: var(--amber-bright);
+}
+.select-wrap {
+  display: inline-flex;
+  min-width: 136px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.select-trigger {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  font-weight: 400;
+}
+.select-trigger > span {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.select-trigger svg, .select-option svg { flex: none; }
+.select-trigger svg:last-child {
+  color: var(--muted);
+  transition: transform .14s;
+}
+.select-trigger[aria-expanded="true"] {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.select-trigger[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.select-trigger:focus-visible, .import-methods button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.theme-choice, .theme-choice:hover { padding: 0; background: none; }
+.theme-choice .select-wrap { min-width: 0; }
+.theme-choice .select-trigger { border-color: transparent; padding: 0 8px; }
+.theme-choice .select-trigger[aria-expanded="true"] { border-color: var(--amber); }
+.device-fields label, .device-fields .select-wrap { min-width: 0; }
+.device-fields .select-trigger { min-height: 42px; }
+.floating-panel {
+  position: fixed;
+  z-index: 1100;
+  width: max-content;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 12px 36px #0c183023, 0 2px 6px #0c183009;
+}
+.select-option, .menu-list button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.select-option > span { flex: 1; }
+.select-option[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.select-option[aria-disabled="false"]:hover, .menu-list button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.select-option[aria-selected="true"], .select-option[aria-selected="true"]:hover {
+  background: light-dark(#fff4e9, #392b21);
+  color: var(--amber-bright);
+  font-weight: 600;
+}
+.select-option[data-active="true"][aria-selected="false"] {
+  outline: 1px solid var(--amber);
+  outline-offset: -1px;
+}
+.menu-list button:focus-visible { outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .floating-panel { animation: show-choices .14s ease-out; }
+  @keyframes show-choices { from { opacity: .3; transform: translateY(-4px); } }
+}
+@media (max-width: 660px) {
+  .import-methods { padding: 6px 16px 12px; }
+  .manager .subscription-import > .subscription-form, .manager .ziyoumao-source { padding-inline: 16px; }
+  .import-methods button { font-size: 12px; padding-inline: 9px; gap: 5px; }
+  .theme-choice .select-trigger > span { display: none; }
+  .theme-choice .select-trigger { gap: 4px; }
+}
+@media (max-width: 440px) {
+  .import-methods button { flex: 1; }
+  .import-methods button:last-child { flex-basis: 100%; }
+}
+@media (max-width: 375px) {
+  .proxy-row .region-mark { width: 62px; height: 36px; gap: 4px; }
+  .proxy-row .region-mark > :first-child { width: 28px; height: 28px; }
+  .proxy-title code { font-size: 11px; }
+}

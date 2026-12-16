@@ -5,6 +5,7 @@ import { PageHead, Select } from "../components/ui.jsx";
 const ACTION_LABELS = {
   "auth.login": "登录", "auth.logout": "退出", "subscription.create": "导入订阅",
   "subscription.update": "更新订阅", "subscription.refresh": "刷新订阅",
+  "entry.sync": "同步入口 IP", "subscription.copy": "复制订阅地址",
   "subscription.refreshAll": "批量刷新", "subscription.delete": "删除订阅",
   "port.apply": "应用端口", "port.repair": "修复同名节点", "port.delete": "删除端口", "port.verify": "验证端口",
   "recovery.export": "创建备份", "recovery.restore": "恢复备份",
@@ -60,7 +61,7 @@ export function LogsPage() {
           <div className={`log-row ${event.outcome}`} key={event.eventId}>
             <span className="status-dot" />
             <time>{new Date(event.createdAt).toLocaleString("zh-CN", { hour12: false })}</time>
-            <div className="log-content"><strong>{event.message}</strong><small>{ACTION_LABELS[event.action] || event.action} · {event.actor}{event.requestId ? ` · ${event.requestId}` : ""}</small></div>
+            <div className="log-content"><strong>{event.message.replaceAll("自由猫", "第三方代理软件")}</strong><small>{ACTION_LABELS[event.action] || event.action} · {event.actor}{event.requestId ? ` · ${event.requestId}` : ""}</small></div>
           </div>
         )) : <div className="empty-state">{loading ? "正在读取操作记录…" : "暂无操作记录"}</div>}
         {nextBefore && <div className="audit-more"><button className="button ghost" disabled={loading} onClick={() => load({ append: true, before: nextBefore })}>{loading ? "读取中…" : "加载更早记录"}</button></div>}

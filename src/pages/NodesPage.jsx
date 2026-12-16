@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PageHead, Select } from '../components/ui.jsx';
+import { RegionFlag } from '../components/RegionFlag.jsx';
 import { useObservability, observationRequest } from '../hooks/useObservability.js';
 import { ObservationHistory, ObservationJob, healthLabel, observationTime } from '../components/ObservationHistory.jsx';
 
@@ -23,7 +24,7 @@ export function NodesPage({ catalog }) {
     <section className="control-panel">
       <div className="toolbar">
         <Select ariaLabel="按订阅筛选" value={provider} onChange={value => { setProvider(value); setPage(0); }}><option value="">全部订阅</option>{catalog.providers.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</Select>
-        <Select ariaLabel="按国家筛选" value={country} onChange={value => { setCountry(value); setPage(0); }}><option value="">全部国家</option>{catalog.countries.map(item => <option value={item.code} key={item.code}>{item.name}</option>)}</Select>
+        <Select ariaLabel="按国家筛选" value={country} onChange={value => { setCountry(value); setPage(0); }}><option value="">全部国家</option>{catalog.countries.map(item => <option value={item.code} key={item.code} data-region={item.code}>{item.name}</option>)}</Select>
         <label className="search"><input aria-label="搜索节点" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} placeholder="搜索节点名称" /></label>
       </div>
       <div className="observation-actions">
@@ -43,7 +44,7 @@ export function NodesPage({ catalog }) {
           return <tr key={node.id}>
             <td><input type="checkbox" aria-label={`选择 ${node.name}`} checked={chosen.includes(node.id)} disabled={!chosen.includes(node.id) && chosen.length >= 100} onChange={() => toggle(node.id)} /></td>
             <td><strong>{node.name}</strong><small className="observation-note">{node.provider}</small></td>
-            <td>{node.flag} {node.country}</td>
+            <td><span className="region-label"><RegionFlag code={node.code} />{node.country}</span></td>
             <td><span className={`health-badge ${state?.state || 'unknown'}`}>{healthLabel(state?.state)}</span>{data?.reachable && !state?.loaded && <small className="observation-note">核心尚未加载</small>}</td>
             <td>{state?.delay == null ? '—' : `${state.delay} ms`}</td>
             <td>{observationTime(state?.checkedAt)}</td>

@@ -21,6 +21,19 @@ if "%~1"=="stop" goto stop
 if not "%~1"=="start" exit /b 1
 
 echo 正在启动 Docker 管理器和代理内核，请稍候...
+where node.exe >nul 2>nul
+if errorlevel 1 goto startstack
+node scripts\ziyoumao-mount.mjs
+if errorlevel 11 goto failed
+if errorlevel 10 goto remount
+if errorlevel 1 goto failed
+goto startstack
+
+:remount
+docker compose -f "%PPM_COMPOSE%" up -d --no-deps --no-build --pull never proxy-port-manager
+if errorlevel 1 goto failed
+
+:startstack
 docker compose -f "%PPM_COMPOSE%" up -d --no-recreate --wait --wait-timeout 90
 if errorlevel 1 goto failed
 

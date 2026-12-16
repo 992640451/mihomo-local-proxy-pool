@@ -1,5 +1,16 @@
+import { useRef, useState } from "react";
+import { Code, Desktop, LinkSimple } from "@phosphor-icons/react";
+import { isZiyoumaoAddress } from "../../shared/ziyoumao.js";
+import { ZiyoumaoSource, CopyZiyoumaoAddress } from "../components/ZiyoumaoSource.jsx";
+import { EntrySyncPanel } from "../components/EntrySyncPanel.jsx";
 import { useSubscriptions } from "../hooks/useSubscriptions.js";
 import { Icon, PageHead, Select } from "../components/ui.jsx";
+
+const importMethods = [
+  ["url", "订阅 URL", LinkSimple],
+  ["yaml", "粘贴 YAML", Code],
+  ["ziyoumao", "第三方代理软件", Desktop],
+];
 
 export function SubscriptionsPage({ catalog, refresh, createProxy }) {
   const {
@@ -23,16 +34,65 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
     saveSettings,
     refreshAll,
     refreshOne,
+    finishZiyoumao,
+    updated,
     remove,
   } = useSubscriptions(refresh);
   const formatTime = (value) =>
     value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未成功";
+  const [target, setTarget] = useState(null);
+  const panel = useRef(null);
+  const updateAddress = (item) => {
+    setTarget(item);
+    setMode("ziyoumao");
+    setPreview(null);
+    panel.current.open = true;
+    panel.current.scrollIntoView({ block: "start" });
+  };
+  const extraSettings = (
+    <details className="subscription-extra">
+      <summary>更多设置 · 名称、更新频率与优先级</summary>
+      <div className="subscription-form">
+        <label>
+          <span>名称</span>
+          <input
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            placeholder={mode === "ziyoumao" ? "第三方代理软件" : suggestedName}
+          />
+        </label>
+        <label>
+          <span>自动更新频率</span>
+          <Select
+            ariaLabel="自动更新频率"
+            value={String(form.refreshIntervalSeconds)}
+            onChange={(value) => setForm({ ...form, refreshIntervalSeconds: Number(value) })}
+          >
+            <option value="900">15 分钟</option>
+            <option value="3600">1 小时</option>
+            <option value="21600">6 小时</option>
+            <option value="86400">24 小时</option>
+          </Select>
+        </label>
+        <label>
+          <span>优先级</span>
+          <input
+            type="number"
+            min="-10000"
+            max="10000"
+            value={form.priority}
+            onChange={(e) => setForm({ ...form, priority: e.target.value })}
+          />
+        </label>
+      </div>
+    </details>
+  );
   return (
     <div className="page-stack">
       <PageHead
         eyebrow="NATIVE SUBSCRIPTIONS"
         title="订阅管理"
-        description="从服务商复制订阅链接，或直接粘贴 Mihomo / Clash 配置。"
+        description="通过订阅链接、Mihomo / Clash 配置或第三方代理软件导入节点。"
         action={
           items.some((item) => item.sourceType === "url") && (
             <button className="button ghost" disabled={Boolean(busy)} onClick={refreshAll}>
@@ -61,98 +121,83 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
           )}
         </div>
       )}
-      <details open={!items.length && !imported} className="data-card subscription-import">
-        <summary>添加订阅</summary>
-        <div className="subscription-import-head">
-          <strong>导入方式</strong>
-          <Select
-            ariaLabel="导入方式"
-            value={mode}
-            onChange={(value) => {
-              setMode(value);
-              setPreview(null);
+      {updated && <div className="next-step" role="status">已更新「{updated}」的订阅地址和节点。</div>}
+      <details ref={panel} open={!items.length && !imported} className="data-card subscription-import">
+        <summary>{target ? "重新获取第三方订阅" : "添加订阅"}</summary>
+        <div className="import-methods" role="group" aria-label="导入方式">
+          {importMethods.map(([id, label, Symbol]) => (
+            <button type="button" key={id} aria-pressed={mode === id} disabled={Boolean(busy)}
+              onClick={() => {
+                if (id === mode) return;
+                setMode(id);
+                setTarget(null);
+                setPreview(null);
+              }}>
+              <Symbol size={18} weight="duotone" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === "ziyoumao" ? (
+          <ZiyoumaoSource
+            key={target?.id || "new"}
+            target={target}
+            settings={{ name: form.name.trim() || "第三方代理软件", priority: form.priority, refreshIntervalSeconds: form.refreshIntervalSeconds }}
+            cancel={() => setTarget(null)}
+            onSaved={async () => {
+              await finishZiyoumao(target);
+              setTarget(null);
+              panel.current.open = false;
             }}
           >
-            <option value="url">订阅 URL</option>
-            <option value="yaml">粘贴 YAML</option>
-          </Select>
-        </div>
-        <div className="subscription-form">
-          {mode === "url" ? (
-            <label className="wide">
-              <span>订阅 URL</span>
-              <input
-                value={form.url}
-                onChange={(e) => {
-                  setPreview(null);
-                  setForm({ ...form, url: e.target.value });
-                }}
-                placeholder="https://example.com/subscription?token=…"
-              />
-            </label>
-          ) : (
-            <label className="wide">
-              <span>Mihomo / Clash YAML</span>
-              <textarea
-                value={form.content}
-                onChange={(e) => {
-                  setPreview(null);
-                  setForm({ ...form, content: e.target.value });
-                }}
-                placeholder="proxies:&#10;  - name: …"
-              />
-            </label>
-          )}
-          <details className="subscription-extra">
-            <summary>更多设置 · 名称、更新频率与优先级</summary>
+            {extraSettings}
+          </ZiyoumaoSource>
+        ) : (
+          <>
             <div className="subscription-form">
-              <label>
-                <span>名称</span>
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder={suggestedName}
-                />
-              </label>
-              <label>
-                <span>自动更新频率</span>
-                <Select
-                  value={String(form.refreshIntervalSeconds)}
-                  onChange={(value) => setForm({ ...form, refreshIntervalSeconds: Number(value) })}
-                >
-                  <option value="900">15 分钟</option>
-                  <option value="3600">1 小时</option>
-                  <option value="21600">6 小时</option>
-                  <option value="86400">24 小时</option>
-                </Select>
-              </label>
-              <label>
-                <span>优先级</span>
-                <input
-                  type="number"
-                  min="-10000"
-                  max="10000"
-                  value={form.priority}
-                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                />
-              </label>
+              {mode === "url" ? (
+                <label className="wide">
+                  <span>订阅 URL</span>
+                  <input
+                    value={form.url}
+                    onChange={(e) => {
+                      setPreview(null);
+                      setForm({ ...form, url: e.target.value });
+                    }}
+                    placeholder="https://example.com/subscription?token=…"
+                  />
+                </label>
+              ) : (
+                <label className="wide">
+                  <span>Mihomo / Clash YAML</span>
+                  <textarea
+                    value={form.content}
+                    onChange={(e) => {
+                      setPreview(null);
+                      setForm({ ...form, content: e.target.value });
+                    }}
+                    placeholder="proxies:&#10;  - name: …"
+                  />
+                </label>
+              )}
+              {extraSettings}
             </div>
-          </details>
-        </div>
-        {preview && (
-          <div className="subscription-preview">
-            <strong>解析成功：{preview.nodeCount} 个节点</strong>
-            <span>{preview.sample.map((item) => item.name).join("、")}</span>
-          </div>
+            {preview && (
+              <div className="subscription-preview">
+                <strong>解析成功：{preview.nodeCount} 个节点</strong>
+                <span>{preview.sample.map((item) => item.name).join("、")}</span>
+              </div>
+            )}
+            <div className="subscription-actions">
+              <button className="button ghost" disabled={Boolean(busy) || !hasInput} onClick={doPreview}>
+                {busy === "preview" ? "解析中…" : "预览解析"}
+              </button>
+              <button className="button primary" disabled={Boolean(busy) || !hasInput} onClick={create}>
+                {busy === "create" ? "导入中…" : "导入订阅"}
+              </button>
+            </div>
+          </>
         )}
-        <div className="subscription-actions">
-          <button className="button ghost" disabled={Boolean(busy) || !hasInput} onClick={doPreview}>
-            {busy === "preview" ? "解析中…" : "预览解析"}
-          </button>
-          <button className="button primary" disabled={Boolean(busy) || !hasInput} onClick={create}>
-            {busy === "create" ? "导入中…" : "导入订阅"}
-          </button>
-        </div>
       </details>
       <div className="subscription-grid">
         {items.map((item) => (
@@ -182,6 +227,17 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
               刷新周期：{Math.round(item.refreshIntervalSeconds / 60)} 分钟
             </p>
             {item.lastError && <p className="subscription-error">{item.lastError}</p>}
+            {item.sourceType === "url" && isZiyoumaoAddress(item.url) && (
+              <>
+                <EntrySyncPanel key={item.updatedAt} id={item.id} disabled={!item.enabled || Boolean(busy)} />
+                <div className="ziyoumao-card">
+                  <button className="button ghost" disabled={Boolean(busy)} onClick={() => updateAddress(item)}>
+                    重新获取地址
+                  </button>
+                  <CopyZiyoumaoAddress id={item.id} />
+                </div>
+              </>
+            )}
             <div className="subscription-actions">
               <button className="button ghost" disabled={Boolean(busy)} onClick={() => openSettings(item)}>
                 设置
@@ -276,6 +332,7 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
               <label>
                 <span>刷新周期</span>
                 <Select
+                  ariaLabel="刷新周期"
                   value={String(editing.refreshIntervalSeconds)}
                   onChange={(value) =>
                     setEditing({

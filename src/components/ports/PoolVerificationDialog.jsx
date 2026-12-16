@@ -1,4 +1,5 @@
 import { Icon } from "../ui.jsx";
+import { RegionFlag } from "../RegionFlag.jsx";
 
 export function PoolVerificationDialog({ verification, onClose }) {
   if (!verification) return null;
@@ -42,7 +43,7 @@ export function PoolVerificationDialog({ verification, onClose }) {
         <div className="verification-list">
           {result.distribution.map((exit) => (
             <div className="verification-exit" key={exit.ip}>
-              <span className="flag">{exit.flag || "🌐"}</span>
+              <span className="flag"><RegionFlag code={exit.countryCode} /></span>
               <div>
                 <strong>{exit.ip}</strong>
                 <small>
@@ -60,8 +61,7 @@ export function PoolVerificationDialog({ verification, onClose }) {
         </div>
         {result.failures > 0 && (
           <p className="verification-note">
-            有 {result.failures}{" "}
-            次连接失败；可在节点健康状态中继续检查不可用节点。
+            有 {result.failures} 次连接失败。可在节点列表中检查延迟或切换节点。
           </p>
         )}
         <footer>

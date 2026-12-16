@@ -61,9 +61,9 @@ export const API_SCHEMAS = {
   RefreshResults: object({ results: array(object({ id: string, ok: boolean, error: string, subscription: ref('Subscription') }, ['id', 'ok'])) }, ['results']),
   PortInput: { ...object(portProperties), anyOf: [{ required: ['nodeId'] }, { required: ['nodeIds'] }] },
   // Global listeners route dynamically and may have no fixed nodes; writes still require a nonempty pool.
-  Port: object({ ...portProperties, nodeIds: { ...portProperties.nodeIds, minItems: 0 }, protocol: { enum: ['Mixed', 'MIXED', 'HTTP', 'SOCKS5'] }, port: integer, id: string, isGlobal: boolean, listen: string, managedBy: string, lastChecked: string }, ['port', 'nodeIds', 'protocol', 'enabled']),
+  Port: object({ ...portProperties, createdAt: integer, nodeIds: { ...portProperties.nodeIds, minItems: 0 }, protocol: { enum: ['Mixed', 'MIXED', 'HTTP', 'SOCKS5'] }, port: integer, id: string, isGlobal: boolean, listen: string, managedBy: string, lastChecked: string }, ['port', 'nodeIds', 'protocol', 'enabled']),
   Ports: object({ ports: array(ref('Port')) }, ['ports']),
-  PortResult: object({ ...portProperties, port: integer, reloaded: boolean, reloadRequired: boolean }, ['port']),
+  PortResult: object({ ...portProperties, createdAt: integer, port: integer, reloaded: boolean, reloadRequired: boolean }, ['port']),
   PortDeletion: object({ port: integer, removed: boolean, reloaded: boolean, reloadRequired: boolean }, ['port', 'removed']),
   PortStatus: object({ port: integer, strategy: string, activeNodeId: nullableString, activeNodeName: nullableString, reachable: boolean,
     nodes: array(object({ nodeId: string, nodeName: string, healthy: { type: ['boolean', 'null'] }, history: array(object({ time: string, delay: { type: 'number' } })) }, ['nodeId', 'nodeName', 'healthy', 'history'])),

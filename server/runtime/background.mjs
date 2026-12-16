@@ -1,5 +1,5 @@
 // A slow transition must finish before a new maintenance check can resume work.
-export function createBackgroundTasks({ subscriptionService, observationService, deviceService, roxyService, inMaintenance }) {
+export function createBackgroundTasks({ subscriptionService, observationService, deviceService, roxyService, entrySync, inMaintenance }) {
   let enabled = false
   let timer, transition, stopping
 
@@ -7,7 +7,7 @@ export function createBackgroundTasks({ subscriptionService, observationService,
     // A partially failed stop must be retried, even if maintenance ends meanwhile.
     enabled = null
     subscriptionService?.stopScheduler()
-    const results = await Promise.allSettled([observationService.stop(), deviceService.stop()])
+    const results = await Promise.allSettled([observationService.stop(), deviceService.stop(), entrySync?.stop()])
     const errors = results.filter(result => result.status === 'rejected').map(result => result.reason)
     if (errors.length) throw new AggregateError(errors, '暂停后台任务失败')
     enabled = false
@@ -21,6 +21,7 @@ export function createBackgroundTasks({ subscriptionService, observationService,
     subscriptionService?.startScheduler()
     observationService.start()
     deviceService.start()
+    entrySync?.start()
     enabled = true
   }
 

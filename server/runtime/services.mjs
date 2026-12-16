@@ -4,6 +4,8 @@ import { DiagnosticService } from '../diagnostics/service.mjs'
 import { buildNativeCatalog, defaultConfigDir, loadSubscriptionCatalog } from '../subscriptionCatalog.mjs'
 import { verifyProxyPool } from '../egressProbe.mjs'
 import { SubscriptionService } from '../subscriptions/service.mjs'
+import { EntrySync } from '../subscriptions/entrySync.mjs'
+import { localEntrySource } from '../subscriptions/entrySource.mjs'
 import { RecoveryService } from '../recovery/service.mjs'
 import { createMutationGate } from '../recovery/mutationGate.mjs'
 import { readBuildInfo } from './buildInfo.mjs'
@@ -60,6 +62,33 @@ export async function createServices(config, stores) {
   const deviceStore = new DeviceStore(files.devices)
   await deviceStore.initialize()
   const bridge = config.adbBridgeToken ? new BridgeClient(config.adbBridgeToken) : null
+  const controller = new ObservationController()
+  let entrySync = null
+  if (embeddedCore && subscriptionService && files.stateFile) {
+    entrySync = new EntrySync({
+      directory: path.dirname(files.stateFile), store: subscriptionStore,
+      source: bridge || (process.platform === 'win32' ? localEntrySource() : null),
+      gate: mutationGate, audit: auditStore,
+      async activeNodes() {
+        const state = await exportEmbeddedCoreState(coreOptions)
+        return new Set(Object.values(state.ports).filter(p => p.enabled !== false).flatMap(p => p.nodeIds))
+      },
+      async checkLive(id) {
+        try { await controller.delay(id, { timeoutMs: 6000 }); return true }
+        catch (error) {
+          // An unreachable controller is not evidence of a failed proxy.
+          if (error.message.includes('HTTP 503') || error.message.includes('HTTP 504')) return false
+          throw error
+        }
+      },
+      commit: change => applyEmbeddedSubscriptionChange(defaultConfigDir(), async synchronize => {
+        proxySessionStore?.assertIdle()
+        return change(synchronize)
+      }, coreOptions),
+    })
+    await entrySync.initialize()
+    coreOptions.entrySync = entrySync
+  }
   const deviceService = new DeviceService({
     adb: bridge ?? new AdbClient(), store: deviceStore, loadCatalog: loadLiveCatalog,
     checkPort: bridge ? port => bridge.checkPort(port) : undefined,
@@ -80,7 +109,11 @@ export async function createServices(config, stores) {
   }
 
   if (subscriptionService) {
-    if (embeddedCore) subscriptionService.applyChange = change => applyEmbeddedSubscriptionChange(defaultConfigDir(), change, coreOptions)
+    if (embeddedCore) subscriptionService.applyChange = async change => {
+      const result = await applyEmbeddedSubscriptionChange(defaultConfigDir(), change, coreOptions)
+      if (entrySync?.timer) entrySync.request(undefined, 'refresh')
+      return result
+    }
     subscriptionService.runScheduledRefresh = operation => mutationGate.runMutation(operation)
     subscriptionService.onScheduledRefresh = async event => {
       try {
@@ -93,8 +126,14 @@ export async function createServices(config, stores) {
   }
 
   const observationService = new ObservationService({
-    store: observationStore, controller: new ObservationController(), loadCatalog: loadLiveCatalog,
+    store: observationStore, controller, loadCatalog: loadLiveCatalog,
     verifyPool: verifyProxyPool, probeHost, auditStore, mutationGate, enabled: embeddedCore,
+    onPortFailure: port => {
+      if (!entrySync?.timer) return
+      const providers = new Set(subscriptionStore.definitions().filter(n => port.nodeIds?.includes(n.id)).map(n => n.providerId))
+      const failed = entrySync.subscriptions().find(s => providers.has(s.id))
+      if (failed) entrySync.request(failed.id, 'failure')
+    },
   })
   const recoveryService = new RecoveryService({
     subscriptionStore,
@@ -133,7 +172,7 @@ export async function createServices(config, stores) {
 
   async function prepareCore() {
     if (!embeddedCore) return
-    await ensureEmbeddedCore(defaultConfigDir(), coreOptions)
+    await ensureEmbeddedCore(defaultConfigDir(), { ...coreOptions, portCreationTimes: auditStore.portCreationTimes() })
     // Compose may leave Mihomo running during an app-only update.
     if ((await embeddedCoreStatus()).reachable) await syncEmbeddedCore(defaultConfigDir(), coreOptions)
   }
@@ -147,7 +186,7 @@ export async function createServices(config, stores) {
   }
 
   return {
-    appVersion, buildInfo, startedAt, mutationGate, updateService, subscriptionService, deviceService,
+    appVersion, buildInfo, startedAt, mutationGate, updateService, subscriptionService, deviceService, entrySync,
     roxyService, observationService, recoveryService, diagnosticService, loadLiveCatalog, coreOptions,
     embeddedCoreStatus, prepareCore, checkReadiness, inMaintenance: () => isUpdateMaintenance(updateDirectory),
   }

@@ -1,32 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { FloatingPanel } from "../FloatingPanel.jsx";
 
 export function Menu({ label, icon, children }) {
   const [open, setOpen] = useState(false);
-  const root = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event) => {
-      if (!root.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("focusin", close);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("focusin", close);
-    };
-  }, [open]);
+  const trigger = useRef(null);
+  const close = useCallback(() => setOpen(false), []);
   return (
     <div
       className="row-menu"
-      ref={root}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           setOpen(false);
-          root.current.firstElementChild.focus();
+          trigger.current.focus({ preventScroll: true });
         }
       }}
     >
       <button
+        ref={trigger}
         className="action-btn"
         aria-expanded={open}
         aria-label={label}
@@ -36,9 +26,9 @@ export function Menu({ label, icon, children }) {
         {icon}
       </button>
       {open && (
-        <div className="menu-list" onClick={() => setOpen(false)}>
+        <FloatingPanel anchor={trigger.current} className="menu-list" onDismiss={close} onClick={close} focusFirst>
           {children}
-        </div>
+        </FloatingPanel>
       )}
     </div>
   );
