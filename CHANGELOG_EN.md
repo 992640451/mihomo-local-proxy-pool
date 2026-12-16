@@ -6,6 +6,13 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-16
+
+- Choose a URL, YAML or a supported third-party proxy client when adding a subscription. Preview and copy the URL or replace the address of an existing subscription. Windows detects the current user's profile. A database file can also be selected manually.
+- Added automatic entry IP synchronization and manual checks. An isolated core validates candidates. A new address stays on standby while the current route works. Managed Docker users need to update the local scripts and restart the Windows bridge to detect live connections.
+- Home and My proxies now keep new proxies in ascending port order across refreshes. Sorting by creation time or name is also available. Updated dropdowns, circular region flags and port suffixes, and corrected several region matches.
+- When a port is open but the exit request fails, the manager now distinguishes common connection, name resolution and timeout errors.
+
 ## [1.6.5] - 2026-12-16
 
 - Disconnecting while MuMu or the bridge is offline stops automatic reconnection immediately. Once the device returns, the manager checks the Android proxy and ADB tunnel before reporting it as disconnected.
