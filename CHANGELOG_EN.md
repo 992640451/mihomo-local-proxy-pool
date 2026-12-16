@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-16
+
+- Disconnecting while MuMu or the bridge is offline stops automatic reconnection immediately. Once the device returns, the manager checks the Android proxy and ADB tunnel before reporting it as disconnected.
+- Queue a connection during cleanup, change the selected pool, or cancel the request. The last choice survives manager restarts. Fixed a false proxy conflict after MuMu restarts with the proxy disabled.
+- Managed Docker users on Windows can install the login watcher once using the README instructions. It starts the ADB bridge when the manager is ready and restarts it after an unexpected exit. Updating the container alone does not install the Windows startup shortcut.
+
 ## [1.6.4] - 2026-12-15
 
 - Preview and repair stale node bindings in My Proxies after a subscription refresh. Only unique, exact name matches in the original subscription qualify. Pool order and port settings stay intact. The preview explains missing or ambiguous matches.

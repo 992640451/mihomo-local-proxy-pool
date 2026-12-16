@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "previousVersion": "1.6.3",
-  "version": "1.6.4",
-  "tag": "v1.6.4",
-  "baseSha": "f55e774268206bb63a1cbde2708bdf78b122c905",
+  "previousVersion": "1.6.4",
+  "version": "1.6.5",
+  "tag": "v1.6.5",
+  "baseSha": "c4a69e093e73d3d930a74657141bad088b092a8a",
   "bump": "patch",
   "upgrade": "preserve",
   "policy": {
     "minVersion": "1.4.1",
-    "maxVersion": "1.6.3"
+    "maxVersion": "1.6.4"
   }
 }
