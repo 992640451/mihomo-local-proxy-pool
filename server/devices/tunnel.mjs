@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deviceError } from './adb.mjs'
 import { readAppPaths } from './diagnostics.mjs'
+import { ensureCompanionApps, requireVpnApp, vpnPackage as packageName } from './companionApps.mjs'
 
-const packageName = 'org.localprobe.ppmcompanion'
 const executable = fileURLToPath(new URL('../../.local/companion/ppm-gateway.exe', import.meta.url))
 const workers = new Map()
 
 export function validTunnelRequest(serial, port, key, action) {
   return /^127\.0\.0\.1:\d{4,5}$/.test(serial) && Number.isInteger(port) && port >= 17900 && port <= 17999 &&
-    typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) && ['start', 'stop', 'verify'].includes(action)
+    typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) && ['prepare', 'start', 'stop', 'verify'].includes(action)
 }
 
 async function startWorker(forward, port, key) {
@@ -52,16 +52,16 @@ async function currentSession(adb, serial) {
   return /PPM_TUN=([0-9a-f]{16})/.exec(dump)?.[1]
 }
 
-async function launchVpn(adb, serial, key) {
-  const shell = command => adb.shell(serial, command)
-  const installed = await shell('cmd package resolve-activity --brief -n ' + packageName + '/.TunnelControl')
-  if (!installed.includes(packageName + '/.TunnelControl')) {
-    throw deviceError('请先安装新版 PPM Network Lab 配套 APK。', 'TUN_APK_MISSING')
-  }
-  if (!/Active vpn type: -1\b/.test(await shell('dumpsys vpn_management'))) {
+async function requireIdleVpn(adb, serial) {
+  if (!/Active vpn type: -1\b/.test(await adb.shell(serial, 'dumpsys vpn_management'))) {
     throw deviceError('检测到其他 VPN 或无法判断状态，请先在 MuMu 断开其他 VPN。', 'TUN_CONFLICT')
   }
-  await shell('am start -n ' + packageName + '/.TunnelControl --es key ' + key)
+}
+
+async function launchVpn(adb, serial, key) {
+  await requireVpnApp(adb, serial)
+  await requireIdleVpn(adb, serial)
+  await adb.shell(serial, 'am start -n ' + packageName + '/.TunnelControl --es key ' + key)
   const deadline = Date.now() + 60000
   while (Date.now() < deadline) {
     await delay(400)
@@ -100,11 +100,15 @@ export async function manageTunnel(adb, serial, port, key, action) {
     }
     return { ...app, checkedAt: new Date().toISOString() }
   }
+  if (action === 'prepare') {
+    if (session) throw deviceError('请先断开已有整机代理，再接入新设备。', 'TUN_CONFLICT')
+    await requireIdleVpn(adb, serial)
+    await requireGateway()
+    return ensureCompanionApps(adb, serial)
+  }
   if (session === id && worker && worker.exitCode === null && !worker.killed &&
       (await forwards(adb, serial, target)).includes('tcp:' + worker.forward)) return
-  await access(executable).catch(() => {
-    throw deviceError('电脑端缺少转发程序，请运行 companion/build.ps1 -Gateway。', 'TUN_GATEWAY_MISSING', 503)
-  })
+  await requireGateway()
   if (session && session !== id) throw deviceError('已有其他整机代理正在运行。', 'TUN_CONFLICT')
   if (!session) await launchVpn(adb, serial, key)
   if (worker) worker.kill()
@@ -120,4 +124,10 @@ export async function manageTunnel(adb, serial, port, key, action) {
     await removeForwards(adb, serial, target)
     throw error
   }
+}
+
+async function requireGateway() {
+  await access(executable).catch(() => {
+    throw deviceError('电脑端缺少转发程序，请运行 companion/build.ps1 -Gateway。', 'TUN_GATEWAY_MISSING', 503)
+  })
 }

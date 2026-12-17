@@ -2,6 +2,13 @@ import { deviceError } from './adb.mjs'
 
 export const bridgePort = 45467
 
+function bridgeTimeout(operation, args) {
+  // The two APK installs can take 45 seconds each, plus device queries.
+  if (operation === 'tunnel' && args[3] === 'prepare') return 165000
+  if (operation === 'tunnel' || (operation === 'diagnose' && args[2] === 'lab')) return 120000
+  return 35000
+}
+
 export class BridgeClient {
   constructor(token, url = `http://host.docker.internal:${bridgePort}/adb`) {
     this.token = token
@@ -12,7 +19,7 @@ export class BridgeClient {
     let response, payload
     try {
       response = await fetch(this.url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(operation === 'tunnel' || (operation === 'diagnose' && args[2] === 'lab') ? 120000 : 35000),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(bridgeTimeout(operation, args)),
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ operation, args }),
       })

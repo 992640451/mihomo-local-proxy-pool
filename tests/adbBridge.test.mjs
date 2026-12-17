@@ -72,8 +72,10 @@ test('TUN bridge is restricted to online loopback devices and fixed control acti
   await assert.rejects(client.tunnel(serial,17903,key + ' shell','start'), { status:400 })
   await assert.rejects(client.tunnel(serial,17903,key,'shell'), { status:400 })
   await assert.rejects(client.request('tunnel',serial,17903,key,'stop','extra'), { status:400 })
-  for (const action of ['start','verify','stop']) await client.tunnel(serial,17903,key,action)
-  assert.deepEqual(calls.map(args => args[3]), ['start','verify','stop'])
+  await assert.rejects(client.request('tunnel',serial,17903,key,'prepare','other.apk'), { status:400 })
+  await assert.rejects(client.request('install',serial,'other.apk'), { status:400 })
+  for (const action of ['prepare','start','verify','stop']) await client.tunnel(serial,17903,key,action)
+  assert.deepEqual(calls.map(args => args[3]), ['prepare','start','verify','stop'])
 })
 
 test('bridge performs host port checks, forwards ADB calls and preserves errors', async t => {

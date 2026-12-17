@@ -44,11 +44,16 @@ test('TUN pauses and restores HTTP without changing reverse mappings or exposing
     assert.equal(serial, device.serial)
     assert.equal(port, 17900)
     assert.match(key, /^[a-f0-9]{64}$/)
-    assert.equal(key, store.bindings[device.id].tunnelKey)
     events.push([action, f.proxy])
+    if (action === 'prepare') {
+      assert.equal(store.bindings[device.id], undefined)
+      return { installed: ['PPM Network Lab'], warning: 'probe unavailable' }
+    }
+    assert.equal(key, store.bindings[device.id].tunnelKey)
     if (action === 'verify') return { vpn: 'yes', socket: 'BR', https: 'BR' }
   }
-  await service.connect(device.id, 17900, 'tun')
+  const result = await service.connect(device.id, 17900, 'tun')
+  assert.deepEqual(result.companion, { installed: ['PPM Network Lab'], warning: 'probe unavailable' })
   assert.equal(f.proxy, ':0')
   const snapshot = await service.snapshot()
   assert.equal(snapshot.bindings[0].mode, 'tun')
@@ -64,7 +69,7 @@ test('TUN pauses and restores HTTP without changing reverse mappings or exposing
   f.setOnline(true)
   service.stopping = false
   await service.reconcile()
-  assert.deepEqual(events.map(([action]) => action), ['start','start','start','verify','stop'])
+  assert.deepEqual(events.map(([action]) => action), ['prepare','start','start','start','verify','stop'])
   assert.equal(events.at(-1)[1], '127.0.0.1:17903')
   assert.equal(f.target, 'tcp:17903')
   assert.deepEqual(calls, [['proxy', ':0'], ['proxy', '127.0.0.1:17903']])
@@ -85,11 +90,25 @@ test('TUN rejects unsupported modes, ports and devices, and cleans up a failed s
     if (action === 'start') throw deviceError('not authorized', 'TUN_PERMISSION')
   }
   await assert.rejects(service.connect(device.id,17900,'tun'), { code: 'TUN_PERMISSION' })
-  assert.deepEqual(actions, ['start','stop'])
+  assert.deepEqual(actions, ['prepare','start','stop'])
   assert.equal(store.bindings[device.id].phase, 'disconnected')
   assert.equal(f.proxy, 'null')
   await service.connect(device.id,17900)
   assert.equal(f.proxy, '127.0.0.1:27900')
+  assert.deepEqual(actions, ['prepare','start','stop'])
+})
+
+test('failed TUN app preparation leaves saved settings and device network untouched', async t => {
+  const f = await fixture(t, { previous: '127.0.0.1:8080' })
+  f.device.serial = '127.0.0.1:16384'
+  f.adb.tunnel = async (_, port, key, action) => {
+    assert.equal(action,'prepare')
+    throw deviceError('missing APK','TUN_APK_FILE_MISSING')
+  }
+  await assert.rejects(f.service.connect(f.device.id, 17900, 'tun'), { code: 'TUN_APK_FILE_MISSING' })
+  assert.deepEqual(f.store.bindings, {})
+  assert.deepEqual(f.calls, [])
+  assert.equal(f.proxy, '127.0.0.1:8080')
 })
 
 test('diagnostics check the selected pool and device without requiring a saved binding', async t => {

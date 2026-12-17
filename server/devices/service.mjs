@@ -155,8 +155,12 @@ export class DeviceService {
     }
     const previousProxy = await this.adb.getProxy(device.serial)
     const binding = { deviceId: id, name: device.name || device.model, port, mode, previousProxy, enabled: true, phase: 'connecting', stable: device.stable, createdAt: new Date().toISOString() }
-    if (mode === 'tun') binding.tunnelKey = randomBytes(32).toString('hex')
-    else {
+    let companion
+    if (mode === 'tun') {
+      binding.tunnelKey = randomBytes(32).toString('hex')
+      // Install only for a user-initiated new connection, before changing any network settings.
+      companion = await this.adb.tunnel(device.serial, port, binding.tunnelKey, 'prepare')
+    } else {
       // Allocate inside the device namespace; never replace another tool's mapping.
       const mappings = await this.adb.reverseList(device.serial)
       let devicePort = 27900
@@ -164,12 +168,12 @@ export class DeviceService {
       if (devicePort === 28000) throw deviceError('没有空闲的设备接入端口。', 'DEVICE_PORTS_EXHAUSTED')
       binding.devicePort = devicePort
     }
-    // Persist restoration data before touching the device, including interrupted attempts.
+    // Persist restoration data before changing the proxy or starting a VPN.
     await this.saveBinding(binding)
     try {
       await this.establish(device, binding)
       binding.phase = 'connected'; await this.store.save()
-      return { connected: true }
+      return companion ? { connected: true, companion } : { connected: true }
     } catch (error) {
       binding.enabled = false; binding.phase = 'disconnecting'; await this.store.save()
       try { await this.restore(device, binding) } catch { this.statuses.set(id, { state: 'restore-required', error: '接入失败，原设置尚未完全恢复，请点击“断开并恢复”。' }) }

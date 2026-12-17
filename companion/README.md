@@ -2,17 +2,17 @@
 
 ## 整机模式
 
-Windows 主机需要 Node 22、Go 1.26.12 或更新版、JDK 17、Android SDK 35、Build Tools 35.0.0 和已授权的 MuMu ADB。构建脚本使用本机调试签名。保留 `.local/companion/lab-debug.jks`，以便后续覆盖升级。以下命令在仓库根目录运行，替换为实际设备序列号。
+桥接电脑上只需准备一次网关和两份 APK。若 `.local/companion` 已有 `ppm-gateway.exe`、`ppm-lab.apk` 和 `ppm-path-check.apk`，接入新模拟器无需重新构建。构建需要 Go 1.26.12 或更新版、JDK 17、Android SDK 35 和 Build Tools 35.0.0。保留本机调试签名 `.local/companion/lab-debug.jks`，以便后续覆盖升级。在仓库根目录运行以下命令。
 
 ```powershell
 .\companion\build.ps1 -Gateway
 .\companion\build.ps1
 .\companion\build.ps1 -PathCheck
-adb -s 127.0.0.1:16384 install -r .local\companion\ppm-lab.apk
-adb -s 127.0.0.1:16384 install -r .local\companion\ppm-path-check.apk
 ```
 
-更新 Windows 桥接后重启桥接进程。使用 Docker 时，网关在 Windows 的 `.local/companion/ppm-gateway.exe`，无需授予容器网络管理权限。在「设备接入 → MuMu」先断开原接入，选择「整机 · TUN」和已启用的 Mixed 池（17900–17999，禁用会话轮换），接入时同意 VPN 授权。首次使用可等待约一分钟。切换池或模式前先断开。第二个 APK 仅供独立出口验证。
+更新 Windows 桥接后重启桥接进程。桥接电脑需要 Node 22 和已授权的 MuMu ADB。使用 Docker 时，网关和 APK 都由 Windows 桥接读取。在「设备接入 → MuMu」选中目标实例，先断开原接入，再选「整机 · TUN」和已启用的 Mixed 池（17900–17999，禁用会话轮换），点击「一键接入」。请在模拟器上确认可能出现的安装提示和首次 VPN 授权。切换池或模式前先断开。
+
+每次新接入都会检查应用版本和入口，通过 ADB 补装缺少的包，并对不具备整机功能的旧版 PPM Network Lab 尝试保留数据升级。不会自动卸载应用或降级。主应用安装失败会在改变代理设置前停止。PPM Path Check 仅供独立出口验证，安装失败会跳过验证并提示。轻量模式、后台重连和断开均不会触发安装。
 
 1. Android 前台服务 `PoolVpn` 建立双栈默认路由，不设应用白名单。管理器在通道建立后暂停原 HTTP 代理，断开时先恢复它，再释放 VPN。原有 ADB reverse 通道无需改动。
 2. 每个实例使用单独的 ADB forward、Android 本地套接字和 Windows 子进程。会话密钥随绑定保存在设备配置中，握手用双向 HMAC 校验。请保护设备配置和本机调试权限。网关通过 gVisor 处理 IP 包，TCP 经 SOCKS5 CONNECT，UDP 封装后发给同一 Mihomo Mixed 监听端口。池的节点与分流配置仍决定最终出口。

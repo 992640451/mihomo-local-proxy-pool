@@ -121,11 +121,17 @@ function MuMuAccess({ ports }) {
       }
       if (action === 'verify') setNotice(verificationText(result));
       else {
-        setNotice('代理已接入，正在从设备验证出口…');
+        const installed = result.companion?.installed;
+        const summary = installed?.length ? `已安装或更新 ${installed.join('、')}。` : '';
+        if (result.companion?.warning) {
+          setNotice(`${summary}整机代理已接入，已跳过出口验证。${result.companion.warning}`);
+          return;
+        }
+        setNotice(`${summary}代理已接入，正在从设备验证出口…`);
         try {
           const verification = await request(`/${id}/verify`, {});
-          setNotice(verificationText(verification));
-        } catch (cause) { setNotice(`代理设置已接入；出口尚未验证：${cause.message}`); }
+          setNotice(summary + verificationText(verification));
+        } catch (cause) { setNotice(`${summary}代理已接入，出口尚未验证。${cause.message}`); }
       }
     } catch (cause) { setError(cause.message); }
     finally { await refresh(true); setBusy(''); }
@@ -162,7 +168,7 @@ function MuMuAccess({ ports }) {
         </div>
         {data && !pools.length && <p className="observation-note">请在「我的代理」中启用{tun ? ' Mixed（17900–17999）' : ' HTTP 或 Mixed '}代理。MuMu 暂不支持会话轮换。</p>}
         {attached && <p className="observation-note">切换模式或代理池前，请先断开并恢复原设置。</p>}
-        {tun && busy === 'connect' && <p role="status">正在建立整机通道。如 MuMu 弹出 VPN 授权，请允许连接。</p>}
+        {tun && busy === 'connect' && !notice && <p role="status">正在检查配套应用并建立整机通道。请留意 MuMu 的应用安装和 VPN 授权提示。</p>}
         {device && !device.stable && device.state === 'device' && <p className="observation-note">此设备标识不稳定，重启后可能需要重新选择接入。</p>}
         <div className="device-actions">
           {attached ? <>
@@ -187,7 +193,8 @@ function MuMuAccess({ ports }) {
         <Info size={18} />
         {tun ? <div>
           <strong>整机模式 · Android VPN</strong>
-          <p>暂停系统 HTTP 代理，接管普通应用的 IPv4、IPv6、TCP、UDP 和 DNS。UDP 和 IPv6 需要节点支持。首次使用需安装 PPM Network Lab 并允许 VPN。</p>
+          <p>点击「一键接入」会通过 ADB 自动补装 PPM Network Lab 和出口验证工具 PPM Path Check，必要时升级旧版主应用。首次连接请在 MuMu 中允许 VPN。</p>
+          <p>接入后暂停系统 HTTP 代理，接管普通应用的 IPv4、IPv6、TCP、UDP 和 DNS。UDP 和 IPv6 需要节点支持。</p>
           <p>电脑通道中断时，运行中的 VPN 会阻断联网。关闭 VPN、强停应用或重启期间可能直连。验证使用 PPM Path Check 访问 ipinfo.io、Cloudflare STUN 和公共 DNS。</p>
         </div> : <div>
           <strong>轻量模式 · HTTP / HTTPS 系统代理</strong>
