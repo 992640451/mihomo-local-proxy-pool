@@ -1019,6 +1019,11 @@ dialog::backdrop {
 .roxy-connect-form .device-fields {
   grid-template-columns: minmax(120px, 1fr) minmax(0, 3fr);
 }
+@media (min-width: 900px) {
+  .device-fields.mumu-fields {
+    grid-template-columns: minmax(0, 1.25fr) minmax(155px, .8fr) minmax(0, 1fr);
+  }
+}
 .device-fields label {
   gap: 7px;
   font-size: 14px;

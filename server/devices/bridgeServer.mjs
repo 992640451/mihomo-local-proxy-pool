@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { AdbClient, deviceError } from './adb.mjs'
 import { checkLocalPort } from './service.mjs'
+import { validTunnelRequest } from './tunnel.mjs'
 
 const poolPort = port => Number.isInteger(port) && port >= 17900 && port <= 17999
 const devicePort = port => Number.isInteger(port) && port >= 27900 && port <= 27999
@@ -27,6 +28,12 @@ export function createBridgeServer(token, adb = new AdbClient(), checkPort = che
     if (!online.has(serial)) throw invalid
     switch (operation) {
       case 'getProxy': return adb.getProxy(serial)
+      case 'tunnel':
+        if (args.length !== 4 || !validTunnelRequest(...args)) throw invalid
+        return adb.tunnel(...args)
+      case 'diagnose':
+        if (args.length !== 3 || !poolPort(port) || !['compare','lab'].includes(args[2])) throw invalid
+        return adb.diagnose(serial, port, args[2])
       case 'reverseList': return adb.reverseList(serial)
       case 'setProxy':
         if (typeof port !== 'string') throw invalid

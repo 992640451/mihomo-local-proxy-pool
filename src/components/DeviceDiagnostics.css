@@ -1,0 +1,23 @@
+.path-panel .device-card-head, .path-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.path-panel .device-actions { flex-wrap: wrap; }
+.path-panel [aria-live]:empty { display: none; }
+.path-result + .path-result, .path-result + [role="alert"], .path-panel p + .path-result { margin-top: 18px; }
+.path-heading time, .path-metrics dt { font-size: 13px; color: var(--secondary); }
+.path-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 1px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--line-soft);
+  overflow: hidden;
+  margin: 12px 0;
+}
+.path-metrics div { padding: 14px 16px; background: var(--surface-2); }
+.path-metrics dd { font-size: 17px; margin: 6px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }

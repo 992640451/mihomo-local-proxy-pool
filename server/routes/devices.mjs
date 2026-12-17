@@ -21,7 +21,9 @@ export function registerDeviceRoutes(app, { service, auditStore, mutationGate })
     return req.params.id
   }
   app.get('/api/devices', handle(() => service.snapshot()))
-  app.post('/api/devices/:id/connect', mutationGate.mutation(handle(req => service.connect(id(req), req.body?.port), 'device.connect')))
+  app.post('/api/devices/:id/connect', mutationGate.mutation(handle(req => service.connect(id(req), req.body?.port, req.body?.mode), 'device.connect')))
   app.post('/api/devices/:id/disconnect', mutationGate.mutation(handle(req => service.disconnect(id(req)), 'device.disconnect')))
   app.post('/api/devices/:id/verify', mutationGate.mutation(handle(req => service.verify(id(req)), 'device.verify')))
+  app.post('/api/devices/:id/diagnose', mutationGate.mutation(handle(req =>
+    service.diagnose(id(req), req.body?.port, req.body?.mode), 'device.diagnose')))
 }

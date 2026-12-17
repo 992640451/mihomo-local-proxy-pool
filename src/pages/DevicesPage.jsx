@@ -4,6 +4,7 @@ import { ArrowClockwise, Browser, DeviceMobile, Info } from '@phosphor-icons/rea
 import { BrowserAccess } from '../components/BrowserAccess.jsx';
 import { poolLabel } from '../domain.js';
 import { Select } from '../components/ui.jsx';
+import { DeviceDiagnostics } from '../components/DeviceDiagnostics.jsx';
 
 async function request(path = '', body) {
   const response = await apiFetch(`/devices${path}`, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -12,7 +13,18 @@ async function request(path = '', body) {
   return result;
 }
 
-const stateLabels = { connected: '代理已接入', waiting: '等待自动接入', disconnected: '已断开', error: '需要处理', 'restore-required': '等待清理原代理', queued: '清理后自动接入' };
+const stateLabels = { connected: '代理已接入', waiting: '等待自动接入', disconnected: '管理器未接管', error: '需要处理', 'restore-required': '等待清理原代理', queued: '清理后自动接入' };
+const tunPool = pool => pool.protocol?.toUpperCase() === 'MIXED' && pool.port >= 17900 && pool.port <= 17999;
+function verificationText(result) {
+  if (result.vpn === 'yes') {
+    const names = new Intl.DisplayNames(['zh-CN'], { type: 'region' });
+    const check = key => result[key] === 'ok' ? '通过' : '未确认';
+    return `独立应用已进入 VPN · HTTPS ${names.of(result.https)} · 原生 TCP ${names.of(result.socket)}。` +
+      (result.status === 'different' ? '两次出口地区不同，请检查节点策略。' : '') +
+      `虚拟 DNS（IPv4 / IPv6）${check('dns')} / ${check('dns6')} · UDP / STUN ${check('stun')} · 公网 UDPv4 ${check('udp4')} · 公网 UDPv6 ${check('udp6')}`;
+  }
+  return `代理通道出口 ${result.ip} · ${result.country}。其他连接请用下方的出口对照检查。`;
+}
 
 export function DevicesPage({ section, ports, navigate }) {
   const browser = section === 'browser';
@@ -41,6 +53,7 @@ function MuMuAccess({ ports }) {
   const [data, setData] = useState(null), [selected, setSelected] = useState(''), [port, setPort] = useState('');
   const [error, setError] = useState(''), [loadError, setLoadError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
   const [disconnectId, setDisconnectId] = useState('');
+  const [mode, setMode] = useState('light');
   const live = useRef(false), refreshing = useRef(null);
   const refresh = useCallback(async (force = false) => {
     if (refreshing.current && !force) return;
@@ -74,14 +87,17 @@ function MuMuAccess({ ports }) {
   const cleaning = binding?.phase === 'disconnecting';
   const queued = Boolean(binding?.nextPort);
   const attached = binding?.enabled && !cleaning;
+  const tun = (attached || cleaning ? binding.mode : mode) === 'tun';
+  const pools = data?.pools.filter(pool => !tun || tunPool(pool)) || [];
+  const canTunnel = /^127\.0\.0\.1:\d{4,5}$/.test(device?.serial);
   const offlineBindings = data?.bindings.filter(item => (item.enabled || item.phase === 'disconnecting' || item.deviceId === selected)
     && !data.devices.some(row => row.id === item.deviceId));
   const byPort = new Map(ports.map(item => [Number(item.port), item]));
   const labelFor = item => poolLabel(byPort.get(Number(item.port)) || item);
   const lastPort = binding?.nextPort || binding?.port;
-  const defaultPort = data?.pools.some(pool => pool.port === lastPort) ? lastPort : data?.pools[0]?.port;
+  const defaultPort = pools.some(pool => pool.port === lastPort) ? lastPort : pools[0]?.port;
   const selectedPort = attached ? String(binding.port) : port || String(defaultPort || '');
-  const available = data?.pools.some(item => String(item.port) === selectedPort);
+  const available = pools.some(item => String(item.port) === selectedPort);
   const disconnecting = data?.bindings.find(item => item.deviceId === disconnectId);
   // A failed disconnect can also appear in the polling result and the binding.
   const alert = loadError || data?.discoveryError || binding?.error || error;
@@ -98,17 +114,17 @@ function MuMuAccess({ ports }) {
     setBusy(name); setError(''); setNotice('');
     setDisconnectId(action === 'disconnect' ? id : '');
     try {
-      const result = await request(`/${id}/${action}`, action === 'connect' ? { port: Number(selectedPort) } : {});
+      const result = await request(`/${id}/${action}`, action === 'connect' ? { port: Number(selectedPort), mode: tun ? 'tun' : 'light' } : {});
       if (action === 'disconnect' || result.pending) {
         if (id === selected) setPort('');
         return;
       }
-      if (action === 'verify') setNotice(`设备出口：${result.ip} · ${result.country}。请在目标应用中确认实际访问。`);
+      if (action === 'verify') setNotice(verificationText(result));
       else {
         setNotice('代理已接入，正在从设备验证出口…');
         try {
           const verification = await request(`/${id}/verify`, {});
-          setNotice(`接入成功 · 设备出口 ${verification.ip} · ${verification.country}。`);
+          setNotice(verificationText(verification));
         } catch (cause) { setNotice(`代理设置已接入；出口尚未验证：${cause.message}`); }
       }
     } catch (cause) { setError(cause.message); }
@@ -128,26 +144,32 @@ function MuMuAccess({ ports }) {
       {data && !data.supported ? <p className="observation-error">请启用电脑端 ADB 桥接。使用 Docker Desktop 时，请按 README 配置 Windows 桥接服务，或使用电脑端便携版。</p> : <>
         {data?.recovering && <p role="status">正在恢复设备连接，将自动重试…</p>}
         {data && !data.devices.length && !data.discoveryError && !data.recovering && <p>等待模拟器启动或真机连接，设备上线后会自动识别。</p>}
-        <div className="device-fields">
-          <label>设备<Select ariaLabel="设备" value={selected} disabled={Boolean(busy)} onChange={value => { setSelected(value); setPort(''); setDisconnectId(''); setError(''); setNotice(''); }}>
+        <div className="device-fields mumu-fields">
+          <label>设备<Select ariaLabel="设备" value={selected} disabled={Boolean(busy)} onChange={value => { setSelected(value); setMode('light'); setPort(''); setDisconnectId(''); setError(''); setNotice(''); }}>
             <option value="">选择设备</option>
             {offlineBindings?.map(item => <option key={item.deviceId} value={item.deviceId}>{item.name}（离线）</option>)}
             {data?.devices.map(item => <option key={item.id} value={item.id}>{item.name || item.model} · {item.serial}{item.state === 'unauthorized' ? '（请允许 USB 调试）' : item.state === 'offline' ? '（离线）' : ''}</option>)}
           </Select></label>
+          <label>代理模式<Select ariaLabel="代理模式" value={tun ? 'tun' : 'light'} disabled={Boolean(busy || attached || cleaning)} onChange={value => { setMode(value); setPort(''); setError(''); setNotice(''); }}>
+            <option value="light">轻量 · 系统代理</option>
+            <option disabled={!canTunnel} value="tun">整机 · TUN</option>
+          </Select></label>
           <label>代理池<Select ariaLabel="代理池" value={selectedPort} disabled={Boolean(busy) || Boolean(attached)} onChange={setPort}>
             <option value="">选择代理池</option>
-            {data?.pools.map(item => <option key={item.port} value={String(item.port)}>{labelFor(item)}</option>)}
+            {pools.map(item => <option key={item.port} value={String(item.port)}>{labelFor(item)}</option>)}
             {selectedPort && !available && <option value={selectedPort} disabled>{labelFor({ port: selectedPort })}（不可用）</option>}
           </Select></label>
         </div>
-        {data && !data.pools.length && <p className="observation-note">请在「我的代理」中启用 HTTP 或 Mixed 代理。MuMu 暂不支持会话轮换。</p>}
+        {data && !pools.length && <p className="observation-note">请在「我的代理」中启用{tun ? ' Mixed（17900–17999）' : ' HTTP 或 Mixed '}代理。MuMu 暂不支持会话轮换。</p>}
+        {attached && <p className="observation-note">切换模式或代理池前，请先断开并恢复原设置。</p>}
+        {tun && busy === 'connect' && <p role="status">正在建立整机通道。如 MuMu 弹出 VPN 授权，请允许连接。</p>}
         {device && !device.stable && device.state === 'device' && <p className="observation-note">此设备标识不稳定，重启后可能需要重新选择接入。</p>}
         <div className="device-actions">
           {attached ? <>
-            <button className="button primary" disabled={Boolean(busy) || device?.state !== 'device' || binding.state !== 'connected'} onClick={() => act('verify', selected, 'verify')}>{busy === 'verify' ? '正在验证…' : '验证设备出口'}</button>
+            <button className="button primary" disabled={Boolean(busy) || device?.state !== 'device' || binding.state !== 'connected'} onClick={() => act('verify', selected, 'verify')}>{busy === 'verify' ? '正在验证…' : tun ? '验证整机出口' : '验证代理出口'}</button>
             <button className="button ghost" disabled={Boolean(busy)} onClick={() => act('disconnect', selected, 'disconnect')}>{busy === 'disconnect' ? '正在恢复…' : '断开并恢复原设置'}</button>
           </> : <>
-            <button className="button primary" disabled={Boolean(busy) || (!cleaning && device?.state !== 'device') || !available || selectedPort === String(binding?.nextPort)} onClick={() => act('connect', selected, 'connect')}>
+            <button className="button primary" disabled={Boolean(busy) || (tun && (cleaning || !canTunnel)) || (!cleaning && device?.state !== 'device') || !available || selectedPort === String(binding?.nextPort)} onClick={() => act('connect', selected, 'connect')}>
               {busy === 'connect' ? '正在处理…' : queued ? '更换接入代理池' : cleaning ? '清理后接入' : '一键接入'}
             </button>
             {queued && <button className="button ghost" disabled={Boolean(busy)} onClick={() => act('disconnect', selected, 'disconnect')}>取消接入</button>}
@@ -163,18 +185,25 @@ function MuMuAccess({ ports }) {
       {notice && <p role="status">{notice}</p>}
       <div className="device-note">
         <Info size={18} />
-        <div>
+        {tun ? <div>
+          <strong>整机模式 · Android VPN</strong>
+          <p>暂停系统 HTTP 代理，接管普通应用的 IPv4、IPv6、TCP、UDP 和 DNS。UDP 和 IPv6 需要节点支持。首次使用需安装 PPM Network Lab 并允许 VPN。</p>
+          <p>电脑通道中断时，运行中的 VPN 会阻断联网。关闭 VPN、强停应用或重启期间可能直连。验证使用 PPM Path Check 访问 ipinfo.io、Cloudflare STUN 和公共 DNS。</p>
+        </div> : <div>
           <strong>轻量模式 · HTTP / HTTPS 系统代理</strong>
           <p>仅覆盖遵循 Android 系统代理的应用。部分游戏、原生网络库、UDP 和 DNS 可能绕过代理，断线后可能直连。</p>
           <p>出口验证会通过明文 HTTP 查询 ipwho.is，仅用于诊断。</p>
-        </div>
+        </div>}
       </div>
     </section>
+    {!tun && data?.supported && device?.state === 'device' && available && !cleaning &&
+      <DeviceDiagnostics key={`${selected}:${selectedPort}:${Boolean(attached)}`}
+        device={device} port={Number(selectedPort)} busy={busy} setBusy={setBusy} request={request} />}
     {Boolean(data?.bindings.length) && <section className="data-card device-setup"><h2>已配置设备</h2><div className="device-bindings">
       {data.bindings.map(item => <article key={item.deviceId}>
         <div>
           <strong>{item.name} · {stateLabels[item.state] || item.state}</strong>
-          <p>{labelFor(item)}{item.nextPort && ` → ${labelFor({ port: item.nextPort })}`}</p>
+          <p>{item.mode === 'tun' ? '整机 TUN' : '轻量'} · {labelFor(item)}{item.nextPort && ` → ${labelFor({ port: item.nextPort })}`}</p>
           {item.error && item.deviceId !== selected && <p className="observation-error" role="alert">{item.error}</p>}
         </div>
         {(item.enabled || item.nextPort || (item.phase === 'disconnecting' && item.error)) && <button className="button ghost" disabled={Boolean(busy)} onClick={() => act('disconnect', item.deviceId, 'disconnect')}>{item.nextPort ? '取消接入' : item.enabled ? '断开并恢复' : '重试清理'}</button>}

@@ -34,6 +34,75 @@ async function fixture(t, { previous = 'null', strategy = 'select', protocol = '
   return { service, store, device, adb, calls, get proxy() { return proxy }, get target() { return target }, setProxy: value => { proxy = value }, setTarget: value => { target = value }, setOnline: value => { online = value }, failSetting: () => { failSetting = true } }
 }
 
+test('TUN pauses and restores HTTP without changing reverse mappings or exposing its key', async t => {
+  const f = await fixture(t, { previous: '127.0.0.1:17903' })
+  const { service, device, adb, store, calls } = f
+  device.serial = '127.0.0.1:16384'
+  f.setTarget('tcp:17903')
+  const events = []
+  adb.tunnel = async (serial, port, key, action) => {
+    assert.equal(serial, device.serial)
+    assert.equal(port, 17900)
+    assert.match(key, /^[a-f0-9]{64}$/)
+    assert.equal(key, store.bindings[device.id].tunnelKey)
+    events.push([action, f.proxy])
+    if (action === 'verify') return { vpn: 'yes', socket: 'BR', https: 'BR' }
+  }
+  await service.connect(device.id, 17900, 'tun')
+  assert.equal(f.proxy, ':0')
+  const snapshot = await service.snapshot()
+  assert.equal(snapshot.bindings[0].mode, 'tun')
+  assert.ok(!JSON.stringify(snapshot).includes(store.bindings[device.id].tunnelKey))
+  await assert.rejects(service.connect(device.id, 17900), { code: 'DEVICE_ALREADY_BOUND' })
+  await assert.rejects(service.diagnose(device.id, 17900, 'lab'), { code: 'TUN_ACTIVE' })
+  await service.reconcile()
+  assert.equal((await service.verify(device.id)).socket, 'BR')
+  await service.stop()
+  assert.equal(f.proxy, ':0')
+  f.setOnline(false)
+  assert.equal((await service.disconnect(device.id)).pending, true)
+  f.setOnline(true)
+  service.stopping = false
+  await service.reconcile()
+  assert.deepEqual(events.map(([action]) => action), ['start','start','start','verify','stop'])
+  assert.equal(events.at(-1)[1], '127.0.0.1:17903')
+  assert.equal(f.target, 'tcp:17903')
+  assert.deepEqual(calls, [['proxy', ':0'], ['proxy', '127.0.0.1:17903']])
+  assert.equal(store.bindings[device.id].tunnelKey, undefined)
+})
+
+test('TUN rejects unsupported modes, ports and devices, and cleans up a failed start', async t => {
+  const f = await fixture(t)
+  const { service, device, adb, store } = f
+  await assert.rejects(service.connect(device.id, 17900, 'other'), { code: 'INVALID_DEVICE_MODE' })
+  await assert.rejects(service.connect(device.id, 17900, 'tun'), { code: 'TUN_DEVICE_UNSUPPORTED' })
+  const http = await fixture(t, { protocol: 'HTTP' })
+  await assert.rejects(http.service.connect(http.device.id, 17900, 'tun'), { code: 'TUN_POOL_UNSUPPORTED' })
+  device.serial = '127.0.0.1:16384'
+  const actions = []
+  adb.tunnel = async (_, port, key, action) => {
+    actions.push(action)
+    if (action === 'start') throw deviceError('not authorized', 'TUN_PERMISSION')
+  }
+  await assert.rejects(service.connect(device.id,17900,'tun'), { code: 'TUN_PERMISSION' })
+  assert.deepEqual(actions, ['start','stop'])
+  assert.equal(store.bindings[device.id].phase, 'disconnected')
+  assert.equal(f.proxy, 'null')
+  await service.connect(device.id,17900)
+  assert.equal(f.proxy, '127.0.0.1:27900')
+})
+
+test('diagnostics check the selected pool and device without requiring a saved binding', async t => {
+  const { service, device, adb, calls, store } = await fixture(t)
+  adb.diagnose = async (...args) => { calls.push(args); return { comparison:'same' } }
+  await assert.rejects(service.diagnose(device.id,17900,'unknown'), { status:400 })
+  await assert.rejects(service.diagnose(device.id,17922,'lab'), { code:'DEVICE_POOL_UNSUPPORTED', status:409 })
+  await assert.rejects(service.diagnose('other',17900,'compare'), { status:409 })
+  assert.deepEqual(await service.diagnose(device.id,17900,'compare'), { comparison:'same' })
+  assert.deepEqual(calls, [[device.serial,17900,'compare']])
+  assert.deepEqual(store.bindings,{})
+})
+
 test('ADB parsing separates ready, unauthorized and offline devices; reverse parser matches exact port', () => {
   assert.deepEqual(parseDevices('List of devices attached\n127.0.0.1:16384 device product:p model:MuMu_Android\nemulator-5554 unauthorized\nusb-device offline'), [
     { serial: '127.0.0.1:16384', state: 'device', model: 'MuMu Android' },

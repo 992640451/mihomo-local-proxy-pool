@@ -12,7 +12,7 @@ export class BridgeClient {
     let response, payload
     try {
       response = await fetch(this.url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(35000),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(operation === 'tunnel' || (operation === 'diagnose' && args[2] === 'lab') ? 120000 : 35000),
         headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ operation, args }),
       })
@@ -29,6 +29,8 @@ export class BridgeClient {
   address(query) { return this.request('entryAddress', query) }
   checkPort(port) { return this.request('checkPort', port) }
   getProxy(serial) { return this.request('getProxy', serial) }
+  tunnel(serial, port, key, action) { return this.request('tunnel', serial, port, key, action) }
+  diagnose(serial, port, mode) { return this.request('diagnose', serial, port, mode) }
   setProxy(serial, value) { return this.request('setProxy', serial, value) }
   reverseList(serial) { return this.request('reverseList', serial) }
   addReverse(serial, port, hostPort) { return this.request('addReverse', serial, port, hostPort) }

@@ -127,6 +127,14 @@ export class AdbClient {
   }
 
   getProxy(serial) { return this.shell(serial, 'settings get global http_proxy') }
+  async tunnel(serial, port, key, action) {
+    const { manageTunnel } = await import('./tunnel.mjs')
+    return manageTunnel(this, serial, port, key, action)
+  }
+  async diagnose(serial, port, mode) {
+    const { diagnoseDevice } = await import('./diagnostics.mjs')
+    return diagnoseDevice(this, serial, port, mode)
+  }
   setProxy(serial, value) {
     // Signal "no proxy" to Android before removing the legacy settings key.
     if (value === 'null') return this.shell(serial, 'settings put global http_proxy :0 && settings delete global http_proxy')

@@ -1,4 +1,5 @@
 import net from 'node:net'
+import { randomBytes } from 'node:crypto'
 import { deviceError, reverseTarget } from './adb.mjs'
 import { normalizeEgressPayload } from '../egressProbe.mjs'
 
@@ -66,7 +67,7 @@ export class DeviceService {
     return {
       supported: this.supported, discoveryError, recovering,
       devices: this.devices.map(({ bootId, ...item }) => item), pools,
-      bindings: Object.values(this.store.bindings).map(({ previousProxy, ...binding }) => {
+      bindings: Object.values(this.store.bindings).map(({ previousProxy, tunnelKey, ...binding }) => {
         if (binding.enabled && !this.devices.some(device => device.id === binding.deviceId && device.state === 'device')) {
           return { ...binding, state: 'waiting' }
         }
@@ -81,17 +82,32 @@ export class DeviceService {
     if (!device) throw deviceError('设备未连接，请启动并授权模拟器，再刷新设备。', 'DEVICE_NOT_CONNECTED')
     return device
   }
-  async requirePool(port, { checkReachability = true } = {}) {
+  async requirePool(port, { checkReachability = true, mode = 'light' } = {}) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw deviceError('请选择有效的代理端口池。', 'INVALID_DEVICE_POOL', 400)
     const pool = (await this.loadCatalog()).listeners.find(item => Number(item.port) === port && !item.isGlobal && item.enabled !== false)
+    if (mode === 'tun' && (String(pool?.protocol).toUpperCase() !== 'MIXED' || port < 17900 || port > 17999)) {
+      throw deviceError('整机模式需要已启用的 Mixed 代理池（17900–17999）。', 'TUN_POOL_UNSUPPORTED')
+    }
     if (!pool || !['HTTP', 'MIXED'].includes(String(pool.protocol).toUpperCase())) throw deviceError('轻量接入需要已启用的 HTTP 或 Mixed 端口池。', 'DEVICE_POOL_UNSUPPORTED')
-    if (pool.strategy === 'session-round-robin') throw deviceError('轻量接入暂不支持会话轮换，请选择固定节点、主备切换等端口池。', 'DEVICE_SESSION_UNSUPPORTED')
+    if (pool.strategy === 'session-round-robin') throw deviceError('设备接入暂不支持会话轮换，请选择固定节点、主备切换等端口池。', 'DEVICE_SESSION_UNSUPPORTED')
     if (checkReachability) await this.checkPort(port)
     return pool
   }
   managedProxy(binding) { return `127.0.0.1:${binding.devicePort}` }
   async establish(device, binding) {
     const current = await this.adb.getProxy(device.serial)
+    if (binding.mode === 'tun') {
+      const disabled = sameProxy(current, ':0')
+      if (!disabled && current !== binding.previousProxy) throw deviceError('设备代理已被其他操作修改，请断开后重新接入。', 'DEVICE_PROXY_CONFLICT')
+      await this.adb.tunnel(device.serial, binding.port, binding.tunnelKey, 'start')
+      if (!disabled) {
+        if (await this.adb.getProxy(device.serial) !== current) throw deviceError('接入期间系统代理发生变化。', 'DEVICE_PROXY_CONFLICT')
+        await this.adb.setProxy(device.serial, ':0')
+        if (!sameProxy(await this.adb.getProxy(device.serial), ':0')) throw deviceError('无法暂停 Android 系统代理。', 'DEVICE_PROXY_NOT_APPLIED', 502)
+      }
+      this.statuses.set(binding.deviceId, { state: 'connected' })
+      return
+    }
     const managed = this.managedProxy(binding)
     if (current !== managed && !sameProxy(current, binding.previousProxy)) throw deviceError('设备代理已被其他操作修改，已暂停自动接入；请断开后重新接入。', 'DEVICE_PROXY_CONFLICT')
     const target = reverseTarget(await this.adb.reverseList(device.serial), binding.devicePort)
@@ -112,10 +128,15 @@ export class DeviceService {
       throw error
     }
   }
-  connect(id, port) { return this.exclusive(async () => {
+  connect(id, port, mode = 'light') { return this.exclusive(async () => {
+    if (!['light', 'tun'].includes(mode)) throw deviceError('请选择有效的代理模式。', 'INVALID_DEVICE_MODE', 400)
     if (!this.supported || this.stopping) throw deviceError('设备接入不可用，请检查电脑端桥接服务或便携版。', 'DEVICE_UNSUPPORTED', 501)
     const existing = this.store.bindings[id]
+    if (existing && existing.phase !== 'disconnected' && (existing.mode || 'light') !== mode) {
+      throw deviceError('请先断开并恢复原设置，再切换代理模式。', 'DEVICE_ALREADY_BOUND')
+    }
     if (existing?.phase === 'disconnecting') {
+      if (mode === 'tun') throw deviceError('请等待整机 VPN 清理完成。', 'TUN_CLEANING')
       // Keep the old port until its tunnel has been checked, even across restarts.
       await this.requirePool(port, { checkReachability: false })
       await this.saveBinding({ ...existing, nextPort: port })
@@ -123,8 +144,9 @@ export class DeviceService {
       this.reconcile().catch(() => {})
       return { connected: false, pending: true }
     }
-    await this.requirePool(port)
+    await this.requirePool(port, { mode })
     const device = await this.findDevice(id)
+    if (mode === 'tun' && !/^127\.0\.0\.1:\d{4,5}$/.test(device.serial)) throw deviceError('整机模式仅支持本机 MuMu。', 'TUN_DEVICE_UNSUPPORTED')
     if (existing && existing.phase !== 'disconnected') {
       if (existing.port !== port) throw deviceError('请先断开当前接入，再更换代理池。', 'DEVICE_ALREADY_BOUND')
       await this.establish(device, existing)
@@ -132,12 +154,16 @@ export class DeviceService {
       return { connected: true }
     }
     const previousProxy = await this.adb.getProxy(device.serial)
-    // Allocate inside the device namespace; never replace another tool's mapping.
-    const mappings = await this.adb.reverseList(device.serial)
-    let devicePort = 27900
-    while (devicePort < 28000 && (reverseTarget(mappings, devicePort) || previousProxy === `127.0.0.1:${devicePort}`)) devicePort++
-    if (devicePort === 28000) throw deviceError('没有空闲的设备接入端口。', 'DEVICE_PORTS_EXHAUSTED')
-    const binding = { deviceId: id, name: device.name || device.model, port, devicePort, previousProxy, enabled: true, phase: 'connecting', stable: device.stable, createdAt: new Date().toISOString() }
+    const binding = { deviceId: id, name: device.name || device.model, port, mode, previousProxy, enabled: true, phase: 'connecting', stable: device.stable, createdAt: new Date().toISOString() }
+    if (mode === 'tun') binding.tunnelKey = randomBytes(32).toString('hex')
+    else {
+      // Allocate inside the device namespace; never replace another tool's mapping.
+      const mappings = await this.adb.reverseList(device.serial)
+      let devicePort = 27900
+      while (devicePort < 28000 && (reverseTarget(mappings, devicePort) || previousProxy === `127.0.0.1:${devicePort}`)) devicePort++
+      if (devicePort === 28000) throw deviceError('没有空闲的设备接入端口。', 'DEVICE_PORTS_EXHAUSTED')
+      binding.devicePort = devicePort
+    }
     // Persist restoration data before touching the device, including interrupted attempts.
     await this.saveBinding(binding)
     try {
@@ -152,6 +178,19 @@ export class DeviceService {
   }) }
   async restore(device, binding) {
     const { serial } = device
+    if (binding.mode === 'tun') {
+      const current = await this.adb.getProxy(serial)
+      if (sameProxy(current, ':0') && current !== binding.previousProxy) {
+        await this.adb.setProxy(serial, binding.previousProxy)
+        if (!sameProxy(await this.adb.getProxy(serial), binding.previousProxy)) throw deviceError('原代理设置未恢复，请重试。', 'DEVICE_RESTORE_FAILED', 502)
+      }
+      await this.adb.tunnel(serial, binding.port, binding.tunnelKey, 'stop')
+      const restored = { ...binding, phase: 'disconnected' }
+      if (!binding.enabled) delete restored.tunnelKey
+      await this.saveBinding(restored)
+      this.statuses.set(binding.deviceId, { state: restored.enabled ? 'waiting' : 'disconnected' })
+      return restored
+    }
     const managed = this.managedProxy(binding)
     // The tunnel and the Android setting can fail independently. Always try to
     // remove our tunnel even when Android refuses to change the proxy.
@@ -202,12 +241,25 @@ export class DeviceService {
     }
     return { disconnected: false, pending: true }
   }) }
+  diagnose(id, port, mode) { return this.exclusive(async () => {
+    const binding = this.store.bindings[id]
+    if (binding?.mode === 'tun' && binding.phase !== 'disconnected') throw deviceError('整机模式请使用「验证整机出口」。', 'TUN_ACTIVE')
+    if (!['compare','lab'].includes(mode)) throw deviceError('无效的检测类型。', 'INVALID_DIAGNOSTIC', 400)
+    const device = await this.findDevice(id)
+    await this.requirePool(port, { checkReachability: false })
+    return this.adb.diagnose(device.serial, port, mode)
+  }) }
   verify(id) { return this.exclusive(async () => {
     const binding = this.store.bindings[id]
     if (!binding?.enabled || binding.phase !== 'connected') throw deviceError('请先接入设备，再验证出口。', 'DEVICE_NOT_CONNECTED')
-    await this.requirePool(binding.port)
+    await this.requirePool(binding.port, { mode: binding.mode })
     const device = await this.findDevice(id)
     await this.establish(device, binding)
+    if (binding.mode === 'tun') {
+      const result = await this.adb.tunnel(device.serial, binding.port, binding.tunnelKey, 'verify')
+      this.statuses.set(id, { state: 'connected', verification: result })
+      return result
+    }
     const started = Date.now()
     // Some emulator ADB builds expand CRLF into CRCRLF even without a PTY.
     const response = (await this.adb.probe(device.serial, binding.devicePort)).replace(/\r+\n/g, '\n')
@@ -242,7 +294,7 @@ export class DeviceService {
       try {
         if (binding.phase === 'disconnecting') binding = await this.restore(device, binding)
         if (binding.enabled && !this.stopping) {
-          await this.requirePool(binding.port)
+          await this.requirePool(binding.port, { mode: binding.mode })
           if (binding.phase === 'disconnected') {
             binding = { ...binding, phase: 'connecting' }
             await this.saveBinding(binding)
@@ -266,7 +318,8 @@ export class DeviceService {
   async stop() {
     this.stopping = true; clearInterval(this.timer); this.timer = null
     await this.exclusive(async () => {
-      const bindings = Object.values(this.store.bindings).filter(item => item.phase !== 'disconnected')
+      // A manager restart must not drop the Android VPN and expose direct traffic.
+      const bindings = Object.values(this.store.bindings).filter(item => item.phase !== 'disconnected' && !(item.enabled && item.mode === 'tun'))
       if (!bindings.length) return
       let devices
       try { devices = await this.discover(true) } catch { return }
