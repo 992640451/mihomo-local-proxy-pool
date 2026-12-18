@@ -93,7 +93,7 @@ try {
     $fixed=Read-Activation
     Assert-Setup ((Get-Content "$program\versions\$($fixed.Current.Id)\desktop-version.txt") -eq $Version) 'Repair did not replace damaged file'
     Assert-Setup ($fixed.Previous.Id -eq $original.Id) 'Repair consumed rollback'
-    Invoke-Package "$program\ProxyPortManager.exe" -Options ('--update "'+$release+'\ProxyPortManager-'+$Old+'.ppm"') -ExpectedFailure 'FAILED'
+    Invoke-Package "$program\ProxyPortManager.exe" -Options ('--update "'+$baseline+'\ProxyPortManager-'+$Old+'.ppm"') -ExpectedFailure 'FAILED'
     Write-Output 'PASS same-version repair and downgrade refusal'
     $env:PPM_SETUP_TEST_DESTINATION=$custom
     $env:PPM_SETUP_TEST_DESKTOP='0'

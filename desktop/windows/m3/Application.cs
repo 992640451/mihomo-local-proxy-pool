@@ -66,28 +66,52 @@ namespace ProxyPortManager
             update.IsEnabled = !verify;
             string version = pointer.Current == null ? "Windows" : pointer.Current.Version;
             var description = previous == null ? "暂无可回退版本" : "可恢复到 " + previous.Version + " 及当时的数据";
-            body.Children.Add(Card(Column(Row(Title("桌面版  " + version),rollback,update),
-                Detail(description + "。选择本地 .ppm 文件后先验证签名，退出应用再更新。"))));
+            var controls = Column(Row(Title("桌面版  " + version),rollback,update),
+                Detail(description + "。选择本地 .ppm 文件后先验证签名，退出应用再更新。"));
+#if M7
+            controls.Children.Add(Btn("在线更新", ShowUpdates));
+#endif
+            body.Children.Add(Card(controls));
         }
 
-        async void ChooseUpdate()
+        void ChooseUpdate()
         {
             var picker = new OpenFileDialog { Title = "选择桌面更新包",Filter = "桌面更新包 (*.ppm)|*.ppm" };
             modal = true;
             try { if (picker.ShowDialog(MainWindow) != true) return; }
             finally { modal = false; }
+            InstallUpdate(picker.FileName);
+        }
+
+#if M7
+        async void InstallUpdate(string file, DesktopUpdate online = null)
+#else
+        async void InstallUpdate(string file)
+#endif
+        {
+            if (verify || busy || modal || quitting) return;
             Working(true);
             Notice("正在核对版本、签名和更新包摘要…");
-            var file = picker.FileName;
             string version;
             try
             {
                 var current = Layout.Read().Current;
+#if M7
+                if (online != null)
+                {
+                    await Task.Run(() => online.Validate(file));
+                    version = online.Version;
+                }
+                else
+#endif
                 version = await Task.Run(() => Package.Read(File.OpenRead(file)).Info.Version);
                 Package.Check(Package.Parse(version) > Package.Parse(current.Version),"请选择高于当前版本的更新包。");
             }
             catch (Exception e)
             {
+#if M7
+                if (online != null) { readyFile = null; UpdateStatus(); }
+#endif
                 Notice(e.Message,true);
                 return;
             }
@@ -97,7 +121,7 @@ namespace ProxyPortManager
                 if (quitting) Finish();
             }
             if (quitting || !Confirm("已通过签名检查。退出并升级到 " + version +
-                "？安装器会复制当前数据，检查新版本并保留旧版回退点。")) return;
+                "？代理将短暂中断。安装器会备份数据、检查新版本并保留回退点，完成后自动重启。")) return;
             maintenance = "--update \"" + file + "\"";
             Quit();
         }

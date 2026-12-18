@@ -141,7 +141,7 @@ namespace ProxyPortManager
         {
             MainWindow.Width=Math.Min(SystemParameters.WorkArea.Width,MainWindow.Width);
             MainWindow.Height=Math.Min(SystemParameters.WorkArea.Height,MainWindow.Height);
-            Find<Button>("VersionButton").Click+=delegate{settingTab=3;Navigate(6);};
+            InitializeUpdates();
             toastTimer.Tick+=delegate{toastTimer.Stop();Find<Border>("Toast").Visibility=Visibility.Collapsed;};
             MainWindow.SizeChanged+=(s,e)=>{
                 if(state!=null && !busy && !modal && !choosingPool && LayoutBand(e.PreviousSize.Width)!=LayoutBand(e.NewSize.Width))Render();
@@ -186,6 +186,7 @@ namespace ProxyPortManager
             var engine=Find<TextBlock>("Engine");engine.Text="管理服务正常";engine.Foreground=Ink(Slate);
             string versionFile=System.IO.Path.Combine(root,"desktop-version.txt");
             Find<TextBlock>("Version").Text=System.IO.File.Exists(versionFile)?"v"+System.IO.File.ReadAllText(versionFile).Trim():"Windows";
+            UpdateStatus();
             var theme=Flat(null,delegate{});theme.Padding=new Thickness(8,8,8,8);
             theme.Content=Horizontal(Icon(state.theme=="dark"?"Moon":state.theme=="light"?"Sun":"Desktop",17),
                 Pad(Text(state.theme=="dark"?"深色":state.theme=="light"?"浅色":"跟随系统",13,"#49556B"),8,0),Icon("CaretDown",14));

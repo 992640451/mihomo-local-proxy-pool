@@ -324,6 +324,9 @@ namespace ProxyPortManager
                 }
             }
             quitting = true;
+#if M7
+            StopUpdates();
+#endif
             timer.Stop();
             Notice("正在等待当前操作完成并恢复设备…");
             if (!busy) Finish();

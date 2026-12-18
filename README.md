@@ -53,7 +53,7 @@
 
 根据使用环境选择一种部署方式。
 
-- **Windows 桌面版（x64）** 在 [最新发布页](https://github.com/992640451/mihomo-local-proxy-pool/releases/latest) 下载 `ProxyPortManager-版本号-Setup.exe`。Windows 10/11 需要 .NET Framework 4.8。退出桌面程序会停止桌面代理。安装不会自动迁移 Docker 数据。详见 [桌面版指南](https://github.com/992640451/mihomo-local-proxy-pool/blob/main/desktop/windows/m7/README.md)。
+- **Windows 桌面版（x64）** 在 [最新发布页](https://github.com/992640451/mihomo-local-proxy-pool/releases/latest) 下载 `ProxyPortManager-版本号-Setup.exe`。Windows 10/11 需要 .NET Framework 4.8。从 1.7.1 起可点击左下角版本号检查更新、查看更新内容并开启后台下载。确认安装时桌面代理会短暂中断。退出桌面程序会停止桌面代理。安装不会自动迁移 Docker 数据。详见 [桌面版指南](https://github.com/992640451/mihomo-local-proxy-pool/blob/main/desktop/windows/m7/README.md)。
 - **便携服务包（新手推荐）**：适合 Windows、Linux 和 macOS，不需要安装 Docker、Git 或系统级 Node.js；启动后使用浏览器管理。
 - **Docker Compose（进阶部署）**：适合已有 Docker 的开发机、NAS 和长期运行环境。
 

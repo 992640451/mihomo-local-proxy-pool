@@ -86,7 +86,7 @@ namespace ProxyPortManager
             MainWindow.Width=1385;MainWindow.UpdateLayout();
             EventManager.RegisterClassHandler(typeof(Window),Window.LoadedEvent,new RoutedEventHandler((sender,args)=>{
                 var window=(Window)sender;
-                if(window==MainWindow)return;
+                if(window==MainWindow || drawerDrawn)return;
                 window.UpdateLayout();
                 Capture(window,"drawer");drawerDrawn=true;
                 window.DialogResult=false;
@@ -94,11 +94,41 @@ namespace ProxyPortManager
             EditPool(null);
             state.pools[1].probeState="online";state.pools[1].probeCode="US";state.pools[1].probeDetail="182 ms";
             state.theme="dark";page=0;MainWindow.Width=1385;MainWindow.UpdateLayout();Draw("dark");
+            ReviewUpdates("dark");
             state.theme="light";state.nodes=new Node[0];state.pools=new Pool[0];state.subscriptions=new Subscription[0];Draw("welcome");
+            ReviewUpdates("light");
             if(!drawerDrawn)throw new InvalidDataException("Drawer did not render.");
             MainWindow.Close();
         }
         bool drawerDrawn;
+        void ReviewUpdates(string theme)
+        {
+            currentRelease="1.7.0";
+            latest=new DesktopUpdate("1.7.1","- 支持在线检查、后台下载和重启安装。\n- 保留本地更新包和版本回退。","fixture");
+            lastChecked=DateTime.Now;
+            autoDownload=true;
+            var view=BuildUpdatePanel();
+            var host=new Window{Content=view,SizeToContent=SizeToContent.WidthAndHeight,WindowStyle=WindowStyle.None,
+                ResizeMode=ResizeMode.NoResize,ShowActivated=false,ShowInTaskbar=false,
+                WindowStartupLocation=WindowStartupLocation.Manual,Left=-15000,Top=-15000};
+            host.Show();
+            try {
+                Controls(view).OfType<Expander>().Single().IsExpanded=true;
+                foreach(var step in new[]{"下载更新","下载中  52%","立即更新并重启"}){
+                    downloading=step.StartsWith("下载中");
+                    downloadPercent=52;
+                    readyFile=step=="立即更新并重启"?"fixture.ppm":null;
+                    UpdateStatus();
+                    host.UpdateLayout();
+                    if(!Controls(view).OfType<Button>().Any(button=>button.Content as string==step))
+                        throw new InvalidDataException(step);
+                    Capture(host,"update-"+theme+(downloading?"-progress":readyFile==null?"-found":"-ready"));
+                }
+            } finally {
+                host.Close();
+                latest=null;readyFile=null;refreshPanel=null;
+            }
+        }
         void Draw(string name)
         {
             Render();MainWindow.UpdateLayout();

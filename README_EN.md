@@ -53,7 +53,7 @@ It is designed for local development, crawlers, automation tools, and applicatio
 
 Choose a deployment for your environment.
 
-- **Windows desktop (x64)** Download `ProxyPortManager-<version>-Setup.exe` from the [latest release](https://github.com/992640451/mihomo-local-proxy-pool/releases/latest). Requires Windows 10/11 and .NET Framework 4.8. Exiting the app stops the desktop proxies. Installation leaves Docker data untouched. See the [desktop guide in Chinese](https://github.com/992640451/mihomo-local-proxy-pool/blob/main/desktop/windows/m7/README.md).
+- **Windows desktop (x64)** Download `ProxyPortManager-<version>-Setup.exe` from the [latest release](https://github.com/992640451/mihomo-local-proxy-pool/releases/latest). Requires Windows 10/11 and .NET Framework 4.8. Starting with 1.7.1, click the version in the lower left to check for updates, read release notes or enable background downloads. Confirming an update briefly interrupts proxies. Exiting the app stops the desktop proxies. Installation leaves Docker data untouched. See the [desktop guide in Chinese](https://github.com/992640451/mihomo-local-proxy-pool/blob/main/desktop/windows/m7/README.md).
 - **Portable server bundles (recommended for beginners)** for Windows, Linux, and macOS. They include Node.js and Mihomo, open the existing web UI in a browser, and do not require Docker or Git.
 - **Docker Compose (advanced deployment)** for development machines, NAS devices, and long-running hosts.
 

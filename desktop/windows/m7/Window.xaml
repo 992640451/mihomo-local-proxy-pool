@@ -114,6 +114,22 @@
   </DataTemplate>
   <Style TargetType="ListBoxItem"><Setter Property="Padding" Value="9,6"/></Style>
   <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style x:Key="UpdateSwitch" TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <Border Name="Track" Background="{DynamicResource Sub}" Width="40" Height="22" CornerRadius="11" Padding="3">
+     <Ellipse Name="Thumb" Fill="White" Width="16" Height="16" HorizontalAlignment="Left"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="Track" Property="Background" Value="#F57C22"/>
+      <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+     </Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.6"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Expander"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
   <Style TargetType="PasswordBox"><Setter Property="Padding" Value="10,8"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/></Style>
  </Window.Resources>
@@ -135,7 +151,7 @@
     <StackPanel DockPanel.Dock="Bottom">
      <Button Name="Minimize" Visibility="Collapsed"/>
      <Border BorderBrush="{DynamicResource Soft}" BorderThickness="0,1,0,0" Padding="8,5"><Button Name="VersionButton" BorderThickness="0" Padding="14,9">
-      <DockPanel Width="164"><TextBlock Text="•••" VerticalAlignment="Center" DockPanel.Dock="Right"/><StackPanel><TextBlock Name="Version" FontWeight="SemiBold"/><TextBlock Text="Proxy Port Manager" Margin="0,3,0,0" FontSize="12"/></StackPanel></DockPanel>
+      <DockPanel Width="164"><TextBlock Name="UpdateBadge" Text="•••" FontSize="12" VerticalAlignment="Center" DockPanel.Dock="Right"/><StackPanel><TextBlock Name="Version" FontWeight="SemiBold"/><TextBlock Text="Proxy Port Manager" Margin="0,3,0,0" FontSize="12"/></StackPanel></DockPanel>
      </Button></Border>
     </StackPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="Nav" Margin="14,24"/></ScrollViewer>
