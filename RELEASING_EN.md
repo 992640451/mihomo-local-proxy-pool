@@ -126,8 +126,10 @@ The source tag's core manifest defines the target matrix. Do not claim support f
 - `proxy-port-manager-vX.Y.Z-<platform>-<arch>.zip` / `.tar.gz`.
 - Matching `.cdx.json`: CycloneDX SBOM covering the installed npm build graph, including frontend/build tools, plus SHA-256 of distributed Node.js/Mihomo binaries. It is not a complete native-transitive-dependency inventory, nor does it imply all build dependencies load at runtime.
 - Matching `.build.json`: application version, source SHA, UTC build time, target, Node/Mihomo versions and core archive verification details.
-- `SHA256SUMS.txt` covering archives, SBOMs and metadata.
+- `SHA256SUMS.txt` covers public downloads, including the update manifest and any Windows desktop packages. Both JSON sidecars stay in CI artifacts and inside the bundles.
 - GitHub provenance attestations and SBOM attestations binding each SBOM to its archive digest.
+
+For a desktop release, build and test the [Windows packages](desktop/windows/m7/README.md). Commit their two checksum lines sorted by filename in `desktop/windows/vX.Y.Z.sha256`. Before pushing the tag, create a matching draft for the target commit and upload Setup and the .ppm file. The workflow checks their GitHub digests before publication.
 
 Archives contain `sbom.cdx.json` and `app/build-info.json`. Tests extract the final archive, compare internal files with sidecars, then use bundled Node/Mihomo to verify first initialization, web pages, authentication, core health, stop and restart. They use isolated temporary data/ports without importing real subscriptions or sending public proxy probes and clean up afterward.
 

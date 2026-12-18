@@ -254,8 +254,23 @@ jobs:
           RELEASE_IMAGE: ${{ needs.validate.outputs.image }}
           RELEASE_IMAGE_DIGEST: ${{ needs.container.outputs.digest }}
         run: node tooling/scripts/create-update-manifest.mjs --root source --directory release-assets
-      - name: Create checksums (archives, SBOMs and build metadata)
-        run: node tooling/scripts/create-checksums.mjs --directory release-assets --output release-assets/SHA256SUMS.txt --expected "${{ needs.validate.outputs.count }}"
+      - name: Create checksums for public downloads
+        run: node tooling/scripts/create-checksums.mjs --directory release-assets --output release-assets/SHA256SUMS.txt --public --expected "${{ needs.validate.outputs.count }}"
+      - name: Verify desktop files staged on the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          checks="source/desktop/windows/$RELEASE_TAG.sha256"
+          if [[ -f "$checks" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -r --arg tag "$RELEASE_TAG" '.[] | select(.draft and .tag_name == $tag) | .assets[] |
+                select(.state == "uploaded" and (.name | startswith("ProxyPortManager-"))) |
+                "\(.digest | ltrimstr("sha256:"))  \(.name)"' | LC_ALL=C sort -k2 > desktop-actual.txt
+            diff -u "$checks" desktop-actual.txt
+            cat "$checks" >> release-assets/SHA256SUMS.txt
+          fi
       - name: Generate release notes
         env:
           RELEASE_IMAGE: ${{ needs.validate.outputs.image }}
@@ -273,6 +288,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Metadata remains in each archive and in the attested CI artifacts.
+          shopt -s nullglob
+          files=(release-assets/*.zip release-assets/*.tar.gz release-assets/SHA256SUMS.txt)
+          if [[ -f release-assets/update-manifest.json ]]; then files+=(release-assets/update-manifest.json); fi
           flags=(--title "$RELEASE_TAG" --notes-file release-notes.md)
           if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -281,10 +300,10 @@ jobs:
               echo "Release $RELEASE_TAG 已发布，拒绝覆盖公开制品。" >&2
               exit 1
             fi
-            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
             gh release edit "$RELEASE_TAG" "${flags[@]}"
           else
-            gh release create "$RELEASE_TAG" release-assets/* --verify-tag --draft "${flags[@]}"
+            gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag --draft "${flags[@]}"
           fi
           if [[ "$PUBLISH_RELEASE" == "true" ]]; then
             gh release edit "$RELEASE_TAG" --draft=false

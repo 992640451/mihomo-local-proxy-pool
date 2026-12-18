@@ -168,6 +168,10 @@ test('checksums include matching SBOM and metadata, exclude the checksum itself'
   assert.match(checksums, /zip\.build\.json/)
   capture(process.execPath, args)
   assert.equal(await readFile(path.join(root, 'SHA256SUMS.txt'), 'utf8'), checksums)
+  await writeJson(path.join(root, 'update-manifest.json'), {})
+  capture(process.execPath, [...args, '--public'])
+  const publicSums = await readFile(path.join(root, 'SHA256SUMS.txt'), 'utf8')
+  assert.deepEqual(publicSums.trim().split('\n').map(line => line.split('  ')[1]), [archive, 'update-manifest.json'])
 })
 
 test('release workflow builds version tags automatically and retains manual drafts', async () => {

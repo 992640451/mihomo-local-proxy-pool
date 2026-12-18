@@ -126,8 +126,10 @@ gh workflow run release.yml --repo 992640451/mihomo-local-proxy-pool --ref main 
 - `proxy-port-manager-vX.Y.Z-<platform>-<arch>.zip` / `.tar.gz`。
 - 同名 `.cdx.json`：CycloneDX SBOM，涵盖本平台安装的 npm 构建依赖图（包括 React 前端和构建工具），以及实际分发的 Node.js/Mihomo 二进制 SHA-256。不是完整的原生传递依赖清单，也不代表所有构建依赖都会在运行时加载。
 - 同名 `.build.json`：应用版本、源码提交、构建时间（UTC）、目标、Node/Mihomo 版本和核心归档校验信息。
-- 汇总 `SHA256SUMS.txt`：同时覆盖归档、SBOM、构建元数据。
+- `SHA256SUMS.txt` 覆盖公开下载的便携包、更新清单和随版本发布的 Windows 桌面文件。两类 JSON 附件留在 CI 制品和便携包中。
 - GitHub provenance attestation；另以 SBOM attestation 将每份 SBOM 绑定到对应归档摘要。
+
+同时发布桌面版时，按 [桌面构建指南](desktop/windows/m7/README.md) 构建并完成隔离安装验收。将 Setup 和 .ppm 的校验行按文件名排序，保存到 `desktop/windows/vX.Y.Z.sha256` 并随版本提交。推送标签前为目标提交创建同名 Release 草稿并上传这两个文件。工作流核对 GitHub 上的摘要后才会公开。
 
 归档内部也有 `sbom.cdx.json` 和 `app/build-info.json`。测试解压最终归档，确认内部文件与 sidecar 一致，然后使用内置 Node/Mihomo 完成首次初始化、Web 页面、认证、核心健康、停止及再次启动。测试不导入真实订阅、不对公网发代理探测；使用独立临时目录和端口，结束后清理。
 

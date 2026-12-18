@@ -26,7 +26,9 @@ async function main() {
       if (!allFiles.includes(`${archive}${suffix}`)) throw new Error(`发布制品缺少 ${archive}${suffix}`)
     }
   }
-  const files = allFiles.filter(name => name !== path.basename(output) && (/\.(zip|tar\.gz|json)$/.test(name)))
+  const files = process.argv.includes('--public')
+    ? allFiles.filter(name => archives.includes(name) || name === 'update-manifest.json')
+    : allFiles.filter(name => name !== path.basename(output) && /\.(zip|tar\.gz|json)$/.test(name))
   const lines = []
   for (const file of files) lines.push(`${await sha256(path.join(directory, file))}  ${file}`)
   await writeFile(output, `${lines.join('\n')}\n`, 'utf8')
