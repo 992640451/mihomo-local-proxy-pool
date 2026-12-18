@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace ProxyPortManager
+{
+    internal sealed partial class Android
+    {
+        const string Vpn="org.localprobe.ppmcompanion";
+        const string Check="org.localprobe.pathcheck";
+        readonly SecretBox vault;
+        readonly string root;
+        readonly Dictionary<string,IGateway> gateways=new Dictionary<string,IGateway>();
+        readonly Dictionary<string,string> reports=new Dictionary<string,string>();
+        internal Func<int,bool> PoolReady=port=>false;
+        internal Func<string,int,int,string,IGateway> OpenGateway=(dir,forward,port,key)=>new Gateway(dir,forward,port,key);
+        ITunnelAdb Transport {get {return (ITunnelAdb)adb;}}
+        static void CheckState(bool ok,string message) {if(!ok) throw new UserError(message);}
+
+        string SessionId(Device d)
+        {
+            string dump=adb.Shell(d.serial,"dumpsys activity service "+Vpn+"/.PoolVpn");
+            return Regex.Match(dump,@"\bPPM_TUN=([0-9a-f]{16})\b").Groups[1].Value;
+        }
+        bool VpnIdle(Device d)
+        {
+            var types=Regex.Matches(adb.Shell(d.serial,"dumpsys vpn_management"),@"Active vpn type:\s*(-?\d+)\b");
+            return types.Count>0 && types.Cast<Match>().All(m=>m.Groups[1].Value=="-1") && SessionId(d)=="";
+        }
+        bool Installed(Device d,bool probe)
+        {
+            string package=probe?Check:Vpn, component=probe?"PathCheck":"TunnelControl";
+            string command=probe?"pm list instrumentation "+Check:"cmd package resolve-activity --brief -n "+Vpn+"/.TunnelControl";
+            return Regex.Split(adb.Shell(d.serial,command),@"\s+").Select(s=>s.Replace("instrumentation:",""))
+                .Any(s=>s==package+"/."+component || s==package+"/"+package+"."+component);
+        }
+        void PrepareApp(Device d,string[] packages,bool probe)
+        {
+            string package=probe?Check:Vpn;
+            string line=packages.FirstOrDefault(s=>s.Split(' ')[0]=="package:"+package);
+            var version=Regex.Match(line ?? "",@"\bversionCode:(\d+)\b");
+            if(line==null || (version.Success && Int32.Parse(version.Groups[1].Value)<(probe?1:2)))
+            {
+                string file=CompanionFiles.Verify(root,probe?"ppm-path-check.apk":"ppm-lab.apk");
+                Transport.Install(d.serial,file,line!=null);
+            }
+            CheckState(Installed(d,probe),"配套应用未就绪，请检查版本和启用状态。");
+        }
+
+        static string TargetName(string key) {return "localabstract:ppm.tun."+key.Substring(0,16);}
+        int[] Forwards(Device d,string key)
+        {
+            return Transport.ListForwards().Split('\n').Select(line=>Regex.Split(line.Trim(),@"\s+"))
+                .Where(p=>p.Length==3 && p[0]==d.serial && p[2]==TargetName(key) && Regex.IsMatch(p[1],@"^tcp:\d{1,5}$"))
+                .Select(p=>Int32.Parse(p[1].Substring(4))).ToArray();
+        }
+        void RemoveOwned(Device d,string key)
+        {
+            foreach(int port in Forwards(d,key))
+                if(Forwards(d,key).Contains(port)) Transport.Remove(d.serial,port);
+        }
+        void DropGateway(string id)
+        {
+            IGateway gateway;
+            reports.Remove(id);
+            if(!gateways.TryGetValue(id,out gateway)) return;
+            gateways.Remove(id);
+            gateway.Dispose();
+        }
+        string Key(Binding b)
+        {
+            string key=vault.Open(b.sealedKey);
+            if(!Regex.IsMatch(key,@"^[a-f0-9]{64}$")) throw new InvalidDataException();
+            return key;
+        }
+        void StartVpn(Device d,string key)
+        {
+            CheckState(Installed(d,false) && VpnIdle(d) && Clear(Current(d)),"已有 VPN、系统代理或配套应用不可用。");
+            string result=adb.Shell(d.serial,"am start -n "+Vpn+"/.TunnelControl --es key "+key);
+            CheckState(!result.Contains("Error") && !result.Contains("Exception"),"无法启动整机 VPN，请检查配套应用。");
+            var timer=Stopwatch.StartNew();
+            do
+            {
+                string current=SessionId(d);
+                if(current==key.Substring(0,16)) return;
+                CheckState(current=="","其他 VPN 会话已接管设备。");
+                Thread.Sleep(400);
+            }while(timer.ElapsedMilliseconds<60000);
+            throw new UserError("未获得 VPN 授权，请在 MuMu 中允许连接后重试。");
+        }
+        void Link(Device d,Binding b,string key)
+        {
+            CheckState(PoolReady(b.port),"桌面 Mixed 端口不可用，已暂停转发。");
+            IGateway existing;
+            if(gateways.TryGetValue(d.id,out existing) && existing.Alive && Forwards(d,key).Contains(existing.Forward)) return;
+            DropGateway(d.id);
+            RemoveOwned(d,key);
+            int forward=Transport.Forward(d.serial,TargetName(key));
+            try
+            {
+                CheckState(Forwards(d,key).Contains(forward),"ADB 转发未就绪。");
+                gateways.Add(d.id,OpenGateway(root,forward,b.port,key));
+                CheckState(SessionId(d)==key.Substring(0,16) && PoolReady(b.port),"连接时设备或代理池发生变化。");
+            }
+            catch
+            {
+                DropGateway(d.id);
+                RemoveOwned(d,key);
+                throw;
+            }
+        }
+
+        internal string ConnectVpn(string id,int port)
+        {
+            CheckState(!readOnly && !journal.ContainsKey(id) && port>=29600 && port<=29699 && PoolReady(port),
+                "请先断开已有连接，并选择可用的 Mixed 代理池。");
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.mumu);
+            CheckState(d!=null,"整机接入仅支持唯一、已授权的本机 MuMu。");
+            CheckState(Clear(Current(d)) && VpnIdle(d),"设备已有代理、VPN 或状态未知，请先在原应用中断开。");
+            CompanionFiles.Verify(root,"ppm-tun.exe");
+            var packages=adb.Shell(d.serial,"pm list packages --user current --show-versioncode org.localprobe")
+                .Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+            CheckState(packages.All(line=>line.StartsWith("package:")),"无法检查 MuMu 应用列表。");
+            PrepareApp(d,packages,false);
+            bool probe=true;
+            try { PrepareApp(d,packages,true); } catch {probe=false;}
+            var key=SecretBox.Hex(SecretBox.Token());
+            var b=new Binding {deviceId=id,name=d.name,port=port,phase="connecting",boot=d.boot,sealedKey=vault.Seal(key)};
+            journal.Add(id,b);
+            try
+            {
+                Save();
+                StartVpn(d,key);
+                Link(d,b,key);
+                b.enabled=true;
+                b.phase="connected";
+                Save();
+            }
+            catch
+            {
+                b.enabled=false;
+                try { RestoreVpn(d,b); } catch {DropGateway(d.id);}
+                throw;
+            }
+            return probe?"整机 VPN 已接入，可验证设备出口。":"整机 VPN 已接入，PPM Path Check 未就绪，暂时无法验证出口。";
+        }
+
+        void RestoreVpn(Device d,Binding b)
+        {
+            DropGateway(d.id);
+            var key=Key(b);
+            string current=SessionId(d);
+            RemoveOwned(d,key);
+            // The companion checks the complete key, including when cancelling
+            // an outstanding permission prompt. Never force-stop an application.
+            if(current==key.Substring(0,16) || (current=="" && Installed(d,false) && b.boot==d.boot))
+            {
+                string output=adb.Shell(d.serial,"am start -n "+Vpn+"/.TunnelControl --es key "+key+" --ez stop true");
+                CheckState(!output.Contains("Error") && !output.Contains("Exception"),"无法停止设备 VPN，请重试断开。");
+                for(int i=0;i<20 && SessionId(d)==key.Substring(0,16);i++) Thread.Sleep(200);
+            }
+            CheckState(SessionId(d)!=key.Substring(0,16) && Forwards(d,key).Length==0,"设备仍在恢复，请重试断开。");
+            journal.Remove(d.id);
+            Save();
+        }
+        void ScanVpn(Device d,Binding b)
+        {
+            d.port=b.port;
+            d.mode="tun";
+            d.state=b.enabled?"reconnecting":"pending";
+            if(readOnly || !d.mumu) return;
+            try
+            {
+                if(!b.enabled)
+                {
+                    RestoreVpn(d,b);
+                    d.port=0;d.mode=null;
+                    d.state=!VpnIdle(d)?"vpnBusy":Clear(Current(d))?"available":"external";
+                    return;
+                }
+                var key=Key(b);
+                var current=SessionId(d);
+                if(current==""
+                    && b.boot!=d.boot && VpnIdle(d) && Clear(Current(d)) && PoolReady(b.port))
+                {
+                    // Retry once on a new boot. Do not fight a user who disabled
+                    // VPN on the same boot, and never silently reinstall APKs.
+                    b.boot=d.boot;
+                    Save();
+                    try {StartVpn(d,key);}
+                    catch
+                    {
+                        b.enabled=false;
+                        b.phase="disconnecting";
+                        Save();
+                        throw;
+                    }
+                    current=SessionId(d);
+                }
+                if(current!=key.Substring(0,16) || !Clear(Current(d)))
+                {
+                    d.state="conflict";
+                    d.detail="VPN 已关闭、被替换或设备代理已改变，请断开旧记录后重新接入。";
+                    return;
+                }
+                Link(d,b,key);
+                d.state="connected";
+                reports.TryGetValue(d.id,out d.check);
+            }
+            catch(Exception e)
+            {
+                d.detail=e is UserError?e.Message:"检查设备通道失败，请确认 ADB 在线。";
+            }
+        }
+
+        internal string VerifyVpn(string id)
+        {
+            Binding b;
+            IGateway gateway;
+            if(readOnly || !journal.TryGetValue(id,out b) || !b.Whole || !b.enabled)
+                throw new UserError("请先连接整机 VPN。");
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.mumu);
+            string key=Key(b);
+            reports.Remove(id);
+            if(d==null || !Installed(d,true) || !gateways.TryGetValue(id,out gateway) || !gateway.Alive ||
+                SessionId(d)!=key.Substring(0,16) || !Forwards(d,key).Contains(gateway.Forward) ||
+                !Clear(Current(d)) || !PoolReady(b.port))
+                throw new UserError("请检查 VPN、ADB 转发和 PPM Path Check。");
+            string output=Transport.Probe(d.serial).Replace("\r","");
+            CheckState(gateway.Alive && PoolReady(b.port) && SessionId(d)==key.Substring(0,16) &&
+                Forwards(d,key).Contains(gateway.Forward) && Clear(Current(d)),"检测期间代理连接发生变化，请重新验证。");
+            Func<string,string> field=name=>Regex.Match(output,@"(?m)^INSTRUMENTATION_RESULT: ppm_"+name+@"=([a-zA-Z]+)$").Groups[1].Value;
+            CheckState(Regex.IsMatch(output,@"(?m)^INSTRUMENTATION_CODE: -1\s*$") && field("vpn")=="yes","未确认普通应用使用 VPN。");
+            Func<string,string> region=name=>Regex.IsMatch(field(name),"^[A-Z]{2}$")?field(name):"未确认";
+            string summary="HTTPS "+region("https")+" · TCP "+region("socket");
+            foreach(string name in new[]{"dns","dns6","stun","udp4","udp6"})
+                summary+=" · "+name.ToUpperInvariant()+" "+(field(name)=="ok"?"通过":"未确认");
+            reports[id]=DateTime.Now.ToString("HH:mm:ss")+"  "+summary;
+            return summary;
+        }
+    }
+}

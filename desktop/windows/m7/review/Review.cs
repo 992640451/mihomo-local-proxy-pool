@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Newtonsoft.Json.Linq;
+using System.Windows.Media.Imaging;
+using System.Windows.Markup;
+using System.IO;
+using System.Reflection;
+
+namespace ProxyPortManager
+{
+    // Alternate entry point, never included in a package. No Session, tray, polling or real profile.
+    internal sealed partial class Android
+    {
+        // Replay protocol messages in memory without a device, a socket or a live proxy.
+        internal static void ReviewLab()
+        {
+            var lab=new LabSession();
+            Func<string,string> reply=line=>lab.Reply(lab.key+" "+line,()=>"JP");
+            if(reply("0 START")!="-" || reply("1 S11111-22-0")!=null)throw new InvalidDataException("Start");
+            for(int i=1;i<=6;i++){
+                foreach(string type in new[]{"T4","T6","U4","U6","DNS"}){
+                    if(type=="U4" && (i==2 || i==4) && reply(i+" U4")!=null)throw new InvalidDataException("Drop");
+                    if(reply(i+" "+type)==null)throw new InvalidDataException(type);
+                }
+                if(i==1 || i==6)reply(i+" HJP-160");
+                if(reply(i+" S11111-200-0")!="-")throw new InvalidDataException("Round");
+            }
+            if(reply("6 DONE")!="-" || !(bool)JObject.FromObject(lab.Report())["ok"])throw new InvalidDataException("Results");
+            Console.WriteLine("P1 in-memory replay passed");
+        }
+    }
+    internal static class ReviewRunner
+    {
+        [STAThread]
+        static int Main()
+        {
+            Environment.SetEnvironmentVariable("PPM_SETUP_TEST_ID",Guid.NewGuid().ToString("N"));
+            try {Android.ReviewLab();DesktopApp.Review();return 0;}catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        }
+    }
+    internal sealed partial class DesktopApp
+    {
+        internal static void Review()
+        {
+            var app=new DesktopApp(Guid.NewGuid().ToString("N"));
+            app.DrawPages();
+        }
+        void DrawPages()
+        {
+            using(var layout=Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
+                MainWindow=(Window)XamlReader.Load(layout);
+            Resources=MainWindow.Resources;
+            body=Find<StackPanel>("Body");toolbar=Find<StackPanel>("Toolbar");nav=Find<StackPanel>("Nav");
+            MainWindow.WindowStartupLocation=WindowStartupLocation.Manual;MainWindow.Left=-15000;MainWindow.Top=-15000;
+            MainWindow.ShowInTaskbar=MainWindow.ShowActivated=false;
+            MainWindow.Width=1385;MainWindow.Height=836;
+            MainWindow.Show();
+            Working(false);Find<Border>("Toast").Visibility=Visibility.Collapsed;
+            string[] names={"日本","美国","新加坡","中国香港"},codes={"JP","US","SG","HK"};
+            var nodes=Enumerable.Range(0,4).Select(i=>new Node{id=i.ToString(),code=codes[i],country=names[i],
+                name=names[i]+" Y0"+(i+1)+" | IEPL",type="VLESS",provider="示例订阅",providerId="demo"}).ToArray();
+            state=new Snapshot{theme="light",interval=600,refreshSeconds=30,devices=new Device[0],entries=new Source[0],
+                tokens=new Token[0],checks=new Check[0],nodes=nodes,
+                subscriptions=new[]{new Subscription{id="demo",name="示例订阅",enabled=true,remote=true,count=4,masked="https://example.org/••••",updated=Files.Now,intervalSeconds=3600}},
+                pools=nodes.Select((n,i)=>new Pool{port=29600+i,ids=new[]{n.id},name=n.name,enabled=true,protocol="Mixed",strategy="select"}).ToArray()};
+            health=JObject.FromObject(new {stats=new int[0],latest=new int[0],running=false,totals=new{attempts=0,successes=0},status="暂无检测任务",trend=new int[0],hour=Files.Now/3600000});
+            auditData=JObject.FromObject(new {logUnavailable=false,more=false,rows=new int[0]});
+            foreach(int width in new[]{1385,960}){
+                MainWindow.Width=width;MainWindow.UpdateLayout();
+                foreach(int index in new[]{0,1,2,10,3,4,5,6,8,9}){
+                    advanced=index==8 || index==9;filtering=index==1;
+                    page=index;
+                    for(settingTab=0;settingTab<(page==6?4:1);settingTab++)Draw(width+"-"+index+"-"+settingTab);
+                }
+            }
+            page=1;poolRegion="JP";filtering=true;Draw("filtered");poolRegion="";
+            state.devices=new[]{new Device{id="sample",serial="127.0.0.1:16384",name="MuMu 12",mumu=true,port=29600,state="connected"}};
+            page=3;advanced=false;Draw("connected");
+            state.devices[0].mode="tun";Draw("vpn");
+            state.devices[0].mode="light";state.devices[0].state="pending";state.devices[0].nextPort=29601;Draw("pending");
+            page=0;advanced=false;
+            MainWindow.Width=1385;MainWindow.UpdateLayout();
+            EventManager.RegisterClassHandler(typeof(Window),Window.LoadedEvent,new RoutedEventHandler((sender,args)=>{
+                var window=(Window)sender;
+                if(window==MainWindow)return;
+                window.UpdateLayout();
+                Capture(window,"drawer");drawerDrawn=true;
+                window.DialogResult=false;
+            }));
+            EditPool(null);
+            state.pools[1].probeState="online";state.pools[1].probeCode="US";state.pools[1].probeDetail="182 ms";
+            state.theme="dark";page=0;MainWindow.Width=1385;MainWindow.UpdateLayout();Draw("dark");
+            state.theme="light";state.nodes=new Node[0];state.pools=new Pool[0];state.subscriptions=new Subscription[0];Draw("welcome");
+            if(!drawerDrawn)throw new InvalidDataException("Drawer did not render.");
+            MainWindow.Close();
+        }
+        bool drawerDrawn;
+        void Draw(string name)
+        {
+            Render();MainWindow.UpdateLayout();
+            Capture(MainWindow,name);
+        }
+        void Capture(Window window,string name)
+        {
+            var rootPanel=(FrameworkElement)window.Content;
+            var image=new RenderTargetBitmap((int)rootPanel.ActualWidth,(int)rootPanel.ActualHeight,96,96,PixelFormats.Pbgra32);
+            image.Render(rootPanel);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+            using(var file=File.Create(Path.Combine(root,name+".png")))encoder.Save(file);
+            Console.WriteLine(name+" "+image.PixelWidth+"x"+image.PixelHeight);
+        }
+    }
+}

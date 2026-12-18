@@ -1,0 +1,36 @@
+{
+  "api-tokens": [
+    "CREATE TABLE api_tokens ( id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, name TEXT NOT NULL, scopes TEXT NOT NULL, credential_version TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER )"
+  ],
+  "audit": [
+    "CREATE TABLE audit_events ( id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, outcome TEXT NOT NULL, target_type TEXT, target_id TEXT, message TEXT NOT NULL, request_id TEXT, duration_ms INTEGER, metadata_json TEXT )",
+    "CREATE INDEX idx_audit_events_created_at ON audit_events(created_at DESC)",
+    "CREATE INDEX idx_audit_events_action ON audit_events(action, created_at DESC)",
+    "CREATE INDEX idx_audit_events_outcome ON audit_events(outcome, created_at DESC)"
+  ],
+  "browser-integrations": [
+    "CREATE TABLE roxy_config ( id INTEGER PRIMARY KEY CHECK (id = 1), api_port INTEGER NOT NULL, api_key_encrypted TEXT NOT NULL, connected_at INTEGER NOT NULL, updated_at INTEGER NOT NULL )",
+    "CREATE TABLE roxy_bindings ( port INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, project_id TEXT, dir_id TEXT NOT NULL, window_name TEXT NOT NULL, window_sort_num INTEGER, sync_proxy INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(workspace_id, dir_id) )"
+  ],
+  "observability": [
+    "CREATE TABLE observations ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target_id TEXT NOT NULL, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL, successes INTEGER NOT NULL, latency_ms INTEGER, payload_json TEXT NOT NULL )",
+    "CREATE INDEX observation_target ON observations(kind, target_id, id DESC)",
+    "CREATE INDEX observation_time ON observations(created_at)",
+    "CREATE TABLE observation_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+  ],
+  "proxy-sessions": [
+    "CREATE TABLE proxy_sessions ( session_id TEXT PRIMARY KEY, port INTEGER NOT NULL, launch_id TEXT NOT NULL, state TEXT NOT NULL, record TEXT NOT NULL, UNIQUE(port, launch_id))",
+    "CREATE UNIQUE INDEX proxy_session_open ON proxy_sessions(port) WHERE state != 'ended'",
+    "CREATE TABLE proxy_session_cursor (port INTEGER PRIMARY KEY, node_id TEXT NOT NULL)"
+  ],
+  "sessions": [
+    "CREATE TABLE sessions ( token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, credential_version TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, absolute_expires_at INTEGER NOT NULL, idle_timeout_ms INTEGER NOT NULL )",
+    "CREATE INDEX idx_sessions_expiry ON sessions(absolute_expires_at)"
+  ],
+  "subscriptions": [
+    "CREATE TABLE subscriptions ( id TEXT PRIMARY KEY, name TEXT NOT NULL, source_type TEXT NOT NULL, url_encrypted TEXT, enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 0, refresh_interval_seconds INTEGER NOT NULL DEFAULT 3600, etag TEXT, last_modified TEXT, active_snapshot_id TEXT, last_attempt_at INTEGER, last_success_at INTEGER, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL )",
+    "CREATE TABLE subscription_snapshots ( id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE, content_encrypted TEXT NOT NULL, content_hash TEXT NOT NULL, format TEXT NOT NULL, node_count INTEGER NOT NULL, status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL )",
+    "CREATE TABLE subscription_nodes ( id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE, stable_key TEXT NOT NULL, name TEXT NOT NULL, raw_encrypted TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, orphaned_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(subscription_id, stable_key) )",
+    "CREATE INDEX subscription_nodes_subscription_idx ON subscription_nodes(subscription_id, active)"
+  ]
+}

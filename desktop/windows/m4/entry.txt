@@ -1,0 +1,21 @@
+function comparable(name) {
+  return String(name || '').replace(/[\uD83C][\uDDE6-\uDDFF]/g, '').replace(/[\s\uFE0F]/g, '')
+    .replace(/[－–—]/g, '-').replace(/｜/g, '|')
+}
+
+function addGroups(config, plan, prefix) {
+  const nodes = config.proxies
+  const groups = config['proxy-groups']
+  if (!Array.isArray(nodes) || !Array.isArray(groups)) return config
+  const extra = plan.map(([key, interval], index) => {
+    const found = nodes.filter(p => comparable(p.name) === key)
+    const name = prefix + (index + 1)
+    if (found.length !== 1 || groups.concat(nodes).some(item => item.name === name)) return null
+    return { name, type: 'url-test', proxies: [found[0].name], interval, lazy: false, hidden: true,
+      url: 'https://www.gstatic.com/generate_204' }
+  })
+  // A client refresh can rename a node before the manager sees the new subscription.
+  // Leave the entire profile untouched if any target no longer matches.
+  if (extra.some(group => !group)) return config
+  return Object.assign({}, config, { 'proxy-groups': groups.concat(extra) })
+}

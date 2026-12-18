@@ -34,12 +34,12 @@ const mtu = 1400
 func main() {
 	var forward, port int
 	var secret string
-	reader := bufio.NewReader(os.Stdin)
-	if _, err := fmt.Fscanln(reader, &forward, &port, &secret); err != nil || port < 17900 || port > 17999 || forward < 1 || forward > 65535 || len(secret) != 64 {
+	input, output := controlStream()
+	reader := bufio.NewReader(input)
+	if _, err := fmt.Fscanln(reader, &forward, &port, &secret); err != nil || port < firstPool || port >= firstPool+100 || forward < 1 || forward > 65535 || len(secret) != 64 {
 		os.Exit(1)
 	}
-	// Losing the bridge must not leave an orphan forwarding traffic.
-	go func() { io.Copy(io.Discard, reader); os.Exit(0) }()
+	monitorParent(reader, false)
 	address := "127.0.0.1:" + strconv.Itoa(port)
 	dialer, err := proxy.SOCKS5("tcp", address, nil, nil)
 	if err != nil {
@@ -65,7 +65,8 @@ func main() {
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}, {Destination: header.IPv6EmptySubnet, NIC: 1}})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(s, 0, 256, g.tcp).HandlePacket)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(s, g.udp).HandlePacket)
-	fmt.Println("ready")
+	fmt.Fprintln(output, "ready")
+	monitorParent(reader, true)
 	go sendPackets(nic, link)
 	receivePackets(nic, link)
 }
