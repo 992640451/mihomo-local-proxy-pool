@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createMutationGate } from '../server/recovery/mutationGate.mjs'
 import { EntrySync } from '../server/subscriptions/entrySync.mjs'
 import { entryAccount, entryQuery, readClientSelection, localEntrySource, isEntryAddress } from '../server/subscriptions/entrySource.mjs'
+import { clashAddress } from '../server/subscriptions/ziyoumao.mjs'
 import { applyEmbeddedSubscriptionChange, ensureEmbeddedCore } from '../server/embeddedCore.mjs'
 
 const url = 'https://frontsubapi.miaowuppaa.com/api/v1/client/subscribe?token=test-only'
@@ -57,6 +58,40 @@ test('client profile selection is read-only, opaque and rejects ambiguity across
   db.close()
   assert.equal(entryAccount(url + '&token=other'), null)
   assert.equal(entryAccount(url.replace('frontsubapi', 'fake')), null)
+})
+
+test('rotating client IPs match the same account without authorizing new subscription endpoints', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'ppm-profile-test-'))
+  const file = path.join(directory, 'database.sqlite')
+  const db = new DatabaseSync(file)
+  t.after(async () => {
+    db.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  db.exec('CREATE TABLE profiles(url TEXT, selected_map TEXT)')
+  const alias = url.replace(new URL(url).hostname, candidate)
+  db.prepare('INSERT INTO profiles VALUES(?,?)').run(alias, JSON.stringify({ group: raw.name }))
+  const change = db.prepare('UPDATE profiles SET url=?')
+  const select = () => readClientSelection(file)
+  assert.deepEqual(select(), selection)
+  assert.equal(entryAccount(alias), null)
+  assert.equal(clashAddress(alias), null)
+  const source = localEntrySource({ select, connections: async () => {
+    change.run(alias.replace(candidate, old))
+    return ['3.4.5.6']
+  } })
+  assert.equal(await source.address(query), '3.4.5.6')
+  change.run(alias + '-other')
+  assert.equal(await source.address(query), null)
+  for (const invalid of [
+    'invalid', alias.replace('https:', 'http:'), alias.replace(candidate, '127.0.0.1'),
+    alias.replace(candidate, '198.18.0.2'), alias.replace(candidate, 'other.example'),
+    alias.replace(candidate, 'user@' + candidate), alias.replace(candidate, candidate + ':9443'),
+    alias.replace('subscribe', 'admin'), alias + '&token=other', alias.replace('test-only', '***'),
+  ]) {
+    change.run(invalid)
+    assert.equal(select(), null)
+  }
 })
 
 test('only one public, stable client connection qualifies', async () => {

@@ -17,15 +17,37 @@ export function registerZiyoumaoRoutes(app, { subscriptionService, auditStore, m
   })
 
   const fail = (req, res, message, status = 400) => apiError(req, res, { status, code: 'ZIYOUMAO_FAILED', message })
-  router.get('/entries/:id', (req, res) => res.json({ sync: entrySync?.status(req.params.id) || null }))
+  router.get('/entries', (req, res) => {
+    const sources = entrySync?.subscriptions().map(sub => ({
+      id: sub.id, nodeIds: entrySync.catalog.nodes(sub.id).map(n => n.id),
+    })) || []
+    res.json({ sources })
+  })
+  router.get('/entries/:id', async (req, res) => res.json({ sync: await entrySync?.status(req.params.id) || null }))
+  router.get('/entries/:id/script', async (req, res) => {
+    const sub = entrySync?.subscription(req.params.id)
+    if (!sub?.enabled) return fail(req, res, '订阅不可用。', 404)
+    const plan = await entrySync.plan(sub)
+    if (plan.issue || plan.revision !== req.query.revision) return fail(req, res, plan.issue || '监控范围已变化，请刷新后重试。', 409)
+    res.json({ revision: plan.revision, script: plan.script })
+  })
   router.post('/entries/:id', mutationGate.mutation(async (req, res) => {
     const id = req.params.id
-    if (!entrySync?.status(id)) return fail(req, res, '当前部署未启用入口同步。', 404)
-    if (entrySync.running) return fail(req, res, '正在检测入口，请稍后重试。', 409)
-    if (typeof req.body?.enabled === 'boolean') await entrySync.setEnabled(id, req.body.enabled)
-    else if (req.body?.action === 'sync') await entrySync.request(id, 'manual')
-    else return fail(req, res, '同步操作无效。')
-    res.json({ sync: entrySync.status(id) })
+    const sub = entrySync?.subscription(id)
+    if (!sub) return fail(req, res, '当前订阅不支持入口观察。', 404)
+    if (entrySync.running) return fail(req, res, '正在检查入口，请稍后重试。', 409)
+    if (typeof req.body?.enabled === 'boolean') {
+      const { enabled, speed, extra } = req.body
+      const previous = entrySync.settings(sub)
+      try {
+        await entrySync.saveSettings(id, { enabled, speed: speed ?? previous.speed, extra: extra ?? previous.extra })
+      } catch (error) {
+        return fail(req, res, error.code ? '无法保存入口观察设置。' :
+          /^[\u4e00-\u9fff]/.test(error.message) ? error.message : '订阅或监控范围已变化，请刷新后重试。', 409)
+      }
+    } else if (req.body?.action === 'sync') await entrySync.request(id, 'manual')
+    else return fail(req, res, '入口观察操作无效。')
+    res.json({ sync: await entrySync.status(id) })
   }))
   router.post('/profiles', express.raw({ type: 'application/octet-stream', limit: ziyoumaoDatabaseLimit, inflate: false }), async (req, res) => {
     const manual = req.is('application/octet-stream')

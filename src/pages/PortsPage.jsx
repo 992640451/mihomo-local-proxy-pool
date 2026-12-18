@@ -16,6 +16,7 @@ import { RenameProxyDialog } from "../components/ports/RenameProxyDialog.jsx";
 import { RepairNodesDialog } from "../components/ports/RepairNodesDialog.jsx";
 import { ProxyAddressCopy } from "../components/ports/ProxyAddressCopy.jsx";
 import { ProxyMark } from "../components/ports/ProxyMark.jsx";
+import { EntryDialog, useEntrySources } from "../components/EntrySyncPanel.jsx";
 import { Menu } from "../components/ports/Menu.jsx";
 import { ListenerCheck } from "../components/ports/ListenerCheck.jsx";
 import { PoolVerificationDialog } from "../components/ports/PoolVerificationDialog.jsx";
@@ -83,6 +84,8 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
   const [showFilters, setShowFilters] = useState(false);
   const [renameId, setRenameId] = useState(null);
   // Freeze the confirmation preview even if the catalog refreshes in the background.
+  const entrySources = useEntrySources(nodes);
+  const [entry, setEntry] = useState(null);
   const [repairPort, setRepairPort] = useState(null);
   const [repairResult, setRepairResult] = useState(null);
   const renaming = ports.find((p) => p.id === renameId);
@@ -255,6 +258,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
           )}
           <div className={visible.length > 5 ? "compact-proxies" : ""}>
             {visible.map((p) => {
+              const sources = entrySources.filter(s => p.nodeIds?.some(id => s.nodeIds.includes(id)));
               const current = p.proxySession?.nodeName || p.activeNodeName || p.node?.name;
               const session = p.strategy === "session-round-robin";
               const canTest = p.enabled && (!session || p.proxySession);
@@ -315,6 +319,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                     </button>
                     {!p.isGlobal && (
                       <Menu label="更多操作" icon={<DotsThree size={20} weight="bold" />}>
+                        {!!sources.length && <button onClick={() => setEntry({ port: p, sources })}>查看入口详情</button>}
                         <button disabled={locked} onClick={() => setRenameId(p.id)}>重命名</button>
                         <button disabled={locked || !!p.proxySession} onClick={() => edit(p)}>
                           修改代理 / 切换节点
@@ -386,6 +391,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
           </div>
         </section>
       )}
+      {entry && <EntryDialog {...entry} close={() => setEntry(null)} manage={() => { setEntry(null); navigate("subscriptions"); }} />}
       {repairPort && (
         <RepairNodesDialog port={repairPort} refresh={refresh} onClose={() => setRepairPort(null)}
           onRepaired={(result) => {

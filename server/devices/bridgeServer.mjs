@@ -8,7 +8,7 @@ const poolPort = port => Number.isInteger(port) && port >= 17900 && port <= 1799
 const devicePort = port => Number.isInteger(port) && port >= 27900 && port <= 27999
 
 // Only accept the operations used by DeviceService. Never expose shell or command.
-export function createBridgeServer(token, adb = new AdbClient(), checkPort = checkLocalPort, entrySource = null) {
+export function createBridgeServer(token, adb = new AdbClient(), checkPort = checkLocalPort, entrySource = null, collector = null) {
   if (!/^[a-f0-9]{64}$/.test(token || '')) throw new Error('请先运行 node scripts/adb-bridge.mjs --init')
   const authorization = Buffer.from(`Bearer ${token}`)
   let online = new Set()
@@ -16,6 +16,7 @@ export function createBridgeServer(token, adb = new AdbClient(), checkPort = che
   async function dispatch({ operation, args }) {
     const invalid = deviceError('不支持的桥接操作或参数。', 'INVALID_BRIDGE_OPERATION', 400)
     if (!Array.isArray(args)) throw invalid
+    if (collector && operation === 'entryWatch' && args.length === 1) return collector.poll(args[0])
     if (entrySource && operation === 'entrySelection' && !args.length) return entrySource.selection()
     if (entrySource && operation === 'entryAddress' && args.length === 1) return entrySource.address(args[0])
     if (operation === 'discover') {

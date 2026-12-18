@@ -32,6 +32,7 @@ export class BridgeClient {
   }
 
   discover() { return this.request('discover') }
+  poll(plan) { return this.request('entryWatch', plan) }
   selection() { return this.request('entrySelection') }
   address(query) { return this.request('entryAddress', query) }
   checkPort(port) { return this.request('checkPort', port) }

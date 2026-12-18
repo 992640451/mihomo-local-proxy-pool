@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { isIPv4 } from 'node:net'
 import { promisify } from 'node:util'
-import { isZiyoumaoAddress } from '../../shared/ziyoumao.js'
+import { isZiyoumaoAddress, ziyoumaoSubscriptionHost } from '../../shared/ziyoumao.js'
 import { findZiyoumaoDatabase } from './ziyoumaoPaths.mjs'
 import { blockedIpv4 } from './fetcher.mjs'
 
@@ -14,7 +14,7 @@ export function entryAccount(url) {
   if (!isZiyoumaoAddress(url)) return null
   const parsed = new URL(url)
   const tokens = parsed.searchParams.getAll('token')
-  if (tokens.length !== 1 || !tokens[0] || tokens[0] === '***' || parsed.pathname !== '/api/v1/client/subscribe') return null
+  if (tokens.length !== 1 || !tokens[0].trim() || tokens[0] === '***' || parsed.pathname !== '/api/v1/client/subscribe') return null
   return digest(parsed.origin + '/' + tokens[0])
 }
 
@@ -27,6 +27,16 @@ export function isEntryNode(raw) {
   return raw?.type === 'trojan' && !!raw.sni && /^[a-z0-9-]+\.freecatnodles\.com$/i.test(raw.server)
 }
 
+// The desktop client may persist a rotating IPv4 address instead of the
+// subscription host. Normalize only for matching a local profile to an
+// existing account. Never use this alias for imports, downloads or routing.
+export function clientProfileAccount(raw) {
+  if (!URL.canParse(raw)) return null
+  const url = new URL(raw)
+  if (isEntryAddress(url.hostname)) url.hostname = ziyoumaoSubscriptionHost
+  return entryAccount(url)
+}
+
 // Only opaque identifiers cross the bridge. Do not choose the first profile
 // or the first open connection when more than one is plausible.
 export function readClientSelection(file = findZiyoumaoDatabase()) {
@@ -37,7 +47,7 @@ export function readClientSelection(file = findZiyoumaoDatabase()) {
     const rows = db.prepare('SELECT url, selected_map FROM profiles WHERE url IS NOT NULL LIMIT 64').all()
     const selections = []
     for (const row of rows) {
-      const account = entryAccount(row.url)
+      const account = clientProfileAccount(row.url)
       if (!account) continue
       const names = [...new Set(Object.values(JSON.parse(row.selected_map || '{}')).filter(v => typeof v === 'string' && v))]
       if (names.length) selections.push({ account, names: names.map(digest) })

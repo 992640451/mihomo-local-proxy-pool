@@ -51,8 +51,9 @@
 
 ## 3 分钟启动
 
-项目支持两种本地部署方式：
+根据使用环境选择一种部署方式。
 
+- **Windows 桌面版（x64）** 在 [最新发布页](https://github.com/992640451/mihomo-local-proxy-pool/releases/latest) 下载 `ProxyPortManager-版本号-Setup.exe`。Windows 10/11 需要 .NET Framework 4.8。退出桌面程序会停止桌面代理。安装不会自动迁移 Docker 数据。详见 [桌面版指南](https://github.com/992640451/mihomo-local-proxy-pool/blob/main/desktop/windows/m7/README.md)。
 - **便携服务包（新手推荐）**：适合 Windows、Linux 和 macOS，不需要安装 Docker、Git 或系统级 Node.js；启动后使用浏览器管理。
 - **Docker Compose（进阶部署）**：适合已有 Docker 的开发机、NAS 和长期运行环境。
 
@@ -182,14 +183,18 @@ Windows 在当前用户的 `%APPDATA%` 和 `%LOCALAPPDATA%` 中查找第三方�
 
 自动检测读取的是运行管理服务的电脑。如果第三方代理软件在另一台设备上，或自动检测失败，请展开 **其他设备或自定义路径**，选择第三方代理软件的 `database.sqlite`（最大 4 MB）。文件会发到当前管理服务，临时解析后删除，仅在可信的本机或 HTTPS 服务上使用。
 
-#### 入口 IP 自动同步
+#### 入口 IP 观察
 
-在兼容订阅的卡片上展开 **入口详情**，可查看本机已识别的域名、覆盖节点数和上次验证时间。点击 **立即同步** 可手动检查。关闭 **入口 IP 自动同步** 后仍保留上次可用的配置。
+观察默认关闭。管理器沿用原有入口映射，停用原先的自动切换逻辑。即使正式代理检测失败，也不会替换入口、切换节点或重载内核。
 
-- Windows 便携版直接读取本机状态，受管 Docker 复用电脑端桥接。更换电脑后由当前 Windows 用户启动服务和客户端。若使用自定义数据库路径，更新本机配置后重启桥接。上传另一台电脑的数据库只能导入订阅，无法获取那台电脑的实时连接。
-- 目前只识别已适配客户端的指定订阅和带 SNI 的 Trojan 节点。启动后每分钟检查一次，刷新订阅及端口多次检测失败时也会检查。客户端需实际使用对应节点建立连接。账号、节点、连接无法唯一匹配时保留现状，管理器不会切换客户端节点。
-- 用临时内核独立复测新地址。已绑定的节点仍可用时，新地址只作备用。备用地址有效期 24 小时，正常每 5 分钟检查一次切换条件。原入口连续失败且候选地址验证通过后才更新，重载后复测失败会尝试恢复原配置。
-- 缓存按账号隔离，保存在 `embedded-core.json` 同目录的 `entry-sync.json`，不随配置导出。首次启动沿用能唯一对应订阅的旧版 `ziyoumao-hosts.json`。换机时请让新设备独立识别入口。
+1. 在「订阅管理」的第三方代理软件卡片展开「测速计划与脚本」。默认包含已启用代理绑定的兼容节点，可另选节点、调整频率并保存。不支持重名节点，同一远程端口最多 6 条线路，合计最多 24 个节点。
+2. 下载脚本，在第三方代理软件中找到「功能 → 覆写脚本 → 管理脚本」，添加脚本并通过「外部获取 → 文件导入」保存和应用。若需要，先查看「我的 → 工具设置 → 进阶配置 → 脚本」。已有自定义覆写时请勿替换。应用脚本可能重启客户端内核，建议在客户端未连接时进行。
+3. 保持客户端打开、未连接，可以最小化。开启「入口 IP 观察」。脚本只添加独立的单节点测速组，测速会消耗流量。变更监控节点或频率后，如果脚本版本不匹配，需重新导入。暂停观察只停止管理器采集与验证，停止客户端测速还需撤销脚本。
+4. 在「候选入口」或「本地代理 → 更多操作 → 查看入口详情」查看脱敏结果。「检查并复验」只读取现有观测并复验一个符合条件的候选，不能主动触发客户端测速。
+
+Windows 便携版读取当前用户数据。Docker 复用下方的 Windows 桥接，不需要连接 Android 设备。容器无需访问客户端脚本目录、Windows 进程或宿主网络命名空间。更换电脑时请在新电脑重新检测、导入和启用。上传数据库只能导入订阅，不能提供远程实时连接。
+
+支持已适配的 TCP Trojan 节点及公网 IPv4。管理器每 5 秒读取采集结果，按远程端口和周期校准，至少需要连续三个周期的证据，跳过重叠或无法归属的连接。同一地址至少出现两次后，使用独立临时内核检查两次出口及地区。失败后自动复验至少间隔 5 分钟。每个节点最多 5 条记录，验证有效期 24 小时。设备、网络、账号及节点配置分别隔离。候选保存在数据目录的 `entry-observations.json`，不随配置导出，原 `entry-sync.json` 只用于保留已有映射。
 
 从旧版升级受管 Docker 时，还需更新本机项目目录中的脚本并重启 Windows 桥接。只更新容器不会更新电脑端脚本。
 
@@ -203,9 +208,11 @@ Windows 在当前用户的 `%APPDATA%` 和 `%LOCALAPPDATA%` 中查找第三方�
 
 1. 确认已有项目 `.env`，运行 `node scripts/adb-bridge.mjs --init` 生成独立密钥。不要分享密钥或提交 `.env`。
 2. 运行 `npm run docker:update`，等待受管部署健康检查通过。桥接仅允许项目默认的代理池端口 17900–17999，设备侧使用 27900–27999。
-3. 在 Windows 运行一次 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 install`。它会在当前用户的启动文件夹安装 `PPM-ADB-Bridge.lnk` 并立即启动守护程序。仅需临时使用时，可直接运行 `node scripts/adb-bridge.mjs` 并保持终端运行。桥接仅监听本机 `127.0.0.1:45467`，容器通过 `host.docker.internal` 访问。
+3. 在 Windows 运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 install`。已有旧版登录启动项的用户也需执行一次。若注册计划任务时提示拒绝访问，请用同一账户以管理员身份运行安装命令。
 
-停用桥接前，先在页面断开设备并确认原代理已恢复。运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 uninstall` 移除登录启动项并停止守护程序和受管桥接。手动运行的桥接需单独退出。要完全关闭容器接入，删除 `.env` 中的 `PPM_ADB_BRIDGE_TOKEN` 一行并重新运行 `npm run docker:update`。使用网页更新切换到未包含桥接代码的官方镜像后，需要从本地源码重新构建才能继续使用此功能。
+安装后，`PPM-ADB-Bridge.lnk` 负责登录启动。当前用户登录期间，计划任务 `PPM-ADB-Bridge-<用户 SID>` 每分钟检查一次守护进程，缺失时通过资源管理器重新打开该快捷方式。守护进程每 5 秒检查管理器和桥接，Docker 停止时等待，管理器恢复后自动启动桥接。可查看 `.local/logs/adb-bridge.log` 排查启停和异常。仅需临时使用时，可直接运行 `node scripts/adb-bridge.mjs` 并保持终端运行。桥接仅监听本机 `127.0.0.1:45467`，容器通过 `host.docker.internal` 访问。
+
+停用桥接前，先在页面断开设备并确认原代理已恢复。运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 uninstall` 移除计划任务和登录启动项，并停止守护程序和受管桥接。若提示拒绝访问，请使用安装时的账户和权限。手动运行的桥接需单独退出。要完全关闭容器接入，删除 `.env` 中的 `PPM_ADB_BRIDGE_TOKEN` 一行并重新运行 `npm run docker:update`。使用网页更新切换到未包含桥接代码的官方镜像后，需要从本地源码重新构建才能继续使用此功能。
 
 **接入步骤**
 

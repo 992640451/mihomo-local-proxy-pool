@@ -51,8 +51,9 @@ It is designed for local development, crawlers, automation tools, and applicatio
 
 ## 3-minute start
 
-Proxy Port Manager supports two local deployment modes:
+Choose a deployment for your environment.
 
+- **Windows desktop (x64)** Download `ProxyPortManager-<version>-Setup.exe` from the [latest release](https://github.com/992640451/mihomo-local-proxy-pool/releases/latest). Requires Windows 10/11 and .NET Framework 4.8. Exiting the app stops the desktop proxies. Installation leaves Docker data untouched. See the [desktop guide in Chinese](https://github.com/992640451/mihomo-local-proxy-pool/blob/main/desktop/windows/m7/README.md).
 - **Portable server bundles (recommended for beginners)** for Windows, Linux, and macOS. They include Node.js and Mihomo, open the existing web UI in a browser, and do not require Docker or Git.
 - **Docker Compose (advanced deployment)** for development machines, NAS devices, and long-running hosts.
 
@@ -178,9 +179,9 @@ Under **Add subscription → 第三方代理软件**, choose **获取当前订�
 
 Windows detects the current user's database under `%APPDATA%` or `%LOCALAPPDATA%`. Managed Docker mounts only the detected database read-only. To override the path, set `PPM_ZIYOUMAO_DB` in the local `.env` to an absolute path to `database.sqlite`, or use `off` to disable detection. Restart the manager and bridge after changes. You can also select a database of up to 4 MB for temporary parsing on a trusted server.
 
-For supported Trojan nodes with SNI, Windows checks the local client's active connection at startup and every minute. Managed Docker uses the Windows bridge described below. After an upgrade, update the local project scripts and restart the bridge separately. Uploading a database from another computer does not provide live connections.
+Entry observation is opt-in. In **订阅管理 → 测速计划与脚本**, download the script for the currently bound nodes, import and apply it in the disconnected client, then enable **入口 IP 观察**. Keep the client running. It can stay minimized. Preserve any existing custom override. A plan change may require importing the new script. Disabling collection does not stop the client's periodic network requests. Remove the override to stop those requests.
 
-The manager checks for a unique account, node and connection before probing a candidate in an isolated core. It retains working routes, keeps verified standby addresses for up to 24 hours, and attempts rollback if verification after switching fails. Use **立即同步** for a manual check or pause automatic checks without removing the cache. The account-specific cache stays on the local machine and is excluded from configuration exports.
+Windows uses the current user's profile. Docker uses the Windows bridge described below. Update the host project files and restart the bridge when upgrading. An uploaded database alone cannot provide live observations. The collector skips ambiguous timings and requires repeated public IPv4 observations before checking a TCP Trojan candidate twice in a disposable core. Records are isolated by device, network, account and node in `entry-observations.json`. Only masked results are shown. The previous automatic switching task stays off. Existing mappings remain in use.
 
 ## Connect your app
 
@@ -232,9 +233,11 @@ Multiple exit IPs usually indicate that rotation is working. Different nodes may
 
 The portable service can use ADB directly. For Docker Desktop on Windows, use Node.js 22 or later in the project directory. Run `node scripts/adb-bridge.mjs --init` once to configure a private bridge key in the existing `.env`, then run `npm run docker:update`. The bridge listens on `127.0.0.1:45467` and supports host ports 17900–17999 and device ports 27900–27999.
 
-For managed deployments run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 install` once. This installs a per-user Startup shortcut and starts the watcher immediately. It checks every five seconds and launches the bridge when the manager is ready, including after Docker starts or the bridge exits. The stop script closes the managed bridge while the watcher waits for the manager to return. For temporary use run `node scripts/adb-bridge.mjs` manually.
+For managed deployments run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 install` once, including when upgrading from a shortcut-only installation. If Windows denies task registration, run the command as administrator under the same account.
 
-While cleanup is pending, traffic may still use the proxy. **清理后接入** queues a pool for automatic connection after cleanup. Changing or cancelling the queued connection preserves cleanup. The manager checks the Android proxy and its ADB tunnel before showing **已断开** (Disconnected). To disable Docker access, disconnect first, wait for restoration, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 uninstall`, stop any manually started bridge, remove `PPM_ADB_BRIDGE_TOKEN` from `.env` and run `npm run docker:update`.
+The Startup shortcut launches the watcher at sign-in. While you are signed in, the per-user scheduled task `PPM-ADB-Bridge-<user SID>` checks once a minute and asks Explorer to reopen that shortcut if the watcher has exited. The watcher checks every five seconds and launches the bridge when the manager is ready. The stop script closes the managed bridge while the watcher waits for the manager to return. See `.local/logs/adb-bridge.log` for startup and failure diagnostics. For temporary use run `node scripts/adb-bridge.mjs` manually.
+
+While cleanup is pending, traffic may still use the proxy. **清理后接入** queues a pool for automatic connection after cleanup. Changing or cancelling the queued connection preserves cleanup. The manager checks the Android proxy and its ADB tunnel before showing **已断开** (Disconnected). To disable Docker access, disconnect first, wait for restoration, then run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 uninstall` with the same account and permissions used for installation. This removes the recovery task and Startup shortcut and stops the watcher and managed bridge. Stop any manually started bridge, remove `PPM_ADB_BRIDGE_TOKEN` from `.env` and run `npm run docker:update`.
 
 Start MuMu, open **设备接入 → MuMu** (Device access → MuMu), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
 

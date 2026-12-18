@@ -5,7 +5,8 @@ import { buildNativeCatalog, defaultConfigDir, loadSubscriptionCatalog } from '.
 import { verifyProxyPool } from '../egressProbe.mjs'
 import { SubscriptionService } from '../subscriptions/service.mjs'
 import { EntrySync } from '../subscriptions/entrySync.mjs'
-import { localEntrySource } from '../subscriptions/entrySource.mjs'
+import { EntryCollector } from '../subscriptions/entryCollector.mjs'
+import { EntryMonitor } from '../subscriptions/entryMonitor.mjs'
 import { RecoveryService } from '../recovery/service.mjs'
 import { createMutationGate } from '../recovery/mutationGate.mjs'
 import { readBuildInfo } from './buildInfo.mjs'
@@ -65,29 +66,17 @@ export async function createServices(config, stores) {
   const controller = new ObservationController()
   let entrySync = null
   if (embeddedCore && subscriptionService && files.stateFile) {
-    entrySync = new EntrySync({
-      directory: path.dirname(files.stateFile), store: subscriptionStore,
-      source: bridge || (process.platform === 'win32' ? localEntrySource() : null),
-      gate: mutationGate, audit: auditStore,
-      async activeNodes() {
-        const state = await exportEmbeddedCoreState(coreOptions)
-        return new Set(Object.values(state.ports).filter(p => p.enabled !== false).flatMap(p => p.nodeIds))
-      },
-      async checkLive(id) {
-        try { await controller.delay(id, { timeoutMs: 6000 }); return true }
-        catch (error) {
-          // An unreachable controller is not evidence of a failed proxy.
-          if (error.message.includes('HTTP 503') || error.message.includes('HTTP 504')) return false
-          throw error
-        }
-      },
-      commit: change => applyEmbeddedSubscriptionChange(defaultConfigDir(), async synchronize => {
-        proxySessionStore?.assertIdle()
-        return change(synchronize)
-      }, coreOptions),
+    const directory = path.dirname(files.stateFile)
+    // Retain existing routes for future normal core renders. Never start the legacy switching task.
+    const catalog = new EntrySync({ directory, store: subscriptionStore })
+    await catalog.initialize()
+    coreOptions.entrySync = catalog
+    entrySync = new EntryMonitor({
+      directory, catalog, gate: mutationGate,
+      source: bridge || (process.platform === 'win32' ? new EntryCollector() : null),
+      loadPorts: async () => (await exportEmbeddedCoreState(coreOptions)).ports,
     })
     await entrySync.initialize()
-    coreOptions.entrySync = entrySync
   }
   const deviceService = new DeviceService({
     adb: bridge ?? new AdbClient(), store: deviceStore, loadCatalog: loadLiveCatalog,
@@ -128,12 +117,6 @@ export async function createServices(config, stores) {
   const observationService = new ObservationService({
     store: observationStore, controller, loadCatalog: loadLiveCatalog,
     verifyPool: verifyProxyPool, probeHost, auditStore, mutationGate, enabled: embeddedCore,
-    onPortFailure: port => {
-      if (!entrySync?.timer) return
-      const providers = new Set(subscriptionStore.definitions().filter(n => port.nodeIds?.includes(n.id)).map(n => n.providerId))
-      const failed = entrySync.subscriptions().find(s => providers.has(s.id))
-      if (failed) entrySync.request(failed.id, 'failure')
-    },
   })
   const recoveryService = new RecoveryService({
     subscriptionStore,
@@ -172,9 +155,13 @@ export async function createServices(config, stores) {
 
   async function prepareCore() {
     if (!embeddedCore) return
-    await ensureEmbeddedCore(defaultConfigDir(), { ...coreOptions, portCreationTimes: auditStore.portCreationTimes() })
+    const prepared = await ensureEmbeddedCore(defaultConfigDir(), { ...coreOptions, portCreationTimes: auditStore.portCreationTimes() })
     // Compose may leave Mihomo running during an app-only update.
-    if ((await embeddedCoreStatus()).reachable) await syncEmbeddedCore(defaultConfigDir(), coreOptions)
+    if (!(await embeddedCoreStatus()).reachable) return
+    if (config.deploymentMode === 'container' && prepared.unchangedConfig) {
+      try { await checkReadiness(); return } catch { /* reconcile missing listeners below */ }
+    }
+    await syncEmbeddedCore(defaultConfigDir(), coreOptions)
   }
 
   async function checkReadiness() {

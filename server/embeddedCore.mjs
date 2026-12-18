@@ -215,10 +215,13 @@ async function reloadCore(options, force = true) {
 async function persist(source, state, options, shouldReload) {
   const definitions = await resolveDefinitions(source, options)
   const config = await buildConfig(state, definitions, options)
-  await atomicWrite(options.statePath, `${JSON.stringify(state, null, 2)}\n`)
-  await atomicWrite(options.configPath, YAML.stringify(config))
+  const json = JSON.stringify(state, null, 2) + '\n'
+  const yaml = YAML.stringify(config)
+  const unchangedConfig = !shouldReload && await readFile(options.configPath, 'utf8').catch(() => null) === yaml
+  if (shouldReload || await readFile(options.statePath, 'utf8').catch(() => null) !== json) await atomicWrite(options.statePath, json)
+  if (!unchangedConfig) await atomicWrite(options.configPath, yaml)
   const reload = shouldReload ? await reloadCore(options) : { reloaded: false, reloadRequired: Boolean(options.controllerUrl) }
-  return { definitions, config, ...reload }
+  return { definitions, config, unchangedConfig, ...reload }
 }
 
 export function isEmbeddedCoreEnabled(env = process.env) {
