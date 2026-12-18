@@ -6,6 +6,13 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-18
+
+- Added a Windows x64 desktop app for subscriptions, proxy pools, devices and monitoring. Setup supports repairs and rollback. App updates are signed. Docker migration is optional. Keep any higher-numbered desktop test installation in place because Setup blocks downgrades.
+- MuMu supports full-device VPN and lightweight proxy modes. Full-device mode checks and installs companion apps as needed and requires Android VPN consent. The desktop installer bundles the required files. Portable and Docker deployments need separate Windows host setup.
+- Entry IP observation is opt-in. Existing mappings remain active while candidates are verified separately. Automatic switching is disabled. For managed Docker, update the Windows scripts and reinstall the bridge to enable watcher recovery.
+- Release notes link directly to each platform download. Each portable bundle contains its own SBOM and build information.
+
 ## [1.6.6] - 2026-12-16
 
 - Choose a URL, YAML or a supported third-party proxy client when adding a subscription. Preview and copy the URL or replace the address of an existing subscription. Windows detects the current user's profile. A database file can also be selected manually.
