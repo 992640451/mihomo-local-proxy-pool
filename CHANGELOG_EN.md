@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-18
+
+- **Upgrading from Windows desktop 1.7.0?** Run Setup or download the .ppm file and open it under Settings → System and diagnostics → Select update package. Keep the existing installation. Future desktop updates are available directly in the app.
+- Click the version in the lower left to check GitHub Releases, read notes and track downloads. The app checks at startup and every six hours while running. Automatic background downloads are opt-in.
+- The desktop app verifies checksums, publisher signatures and package versions. It waits for confirmation before stopping proxies, backing up data, testing the new version and restarting. Local updates and rollback remain available.
+
 ## [1.7.0] - 2026-12-18
 
 - Added a Windows x64 desktop app for subscriptions, proxy pools, devices and monitoring. Setup supports repairs and rollback. App updates are signed. Docker migration is optional. Keep any higher-numbered desktop test installation in place because Setup blocks downgrades.
