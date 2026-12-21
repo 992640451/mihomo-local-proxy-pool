@@ -47,8 +47,7 @@ namespace ProxyPortManager
             if(!Confirm("完整订阅地址含访问凭据，将写入系统剪贴板。确认复制？"))return;
             var value=await Tool(new{action="copySource",sub.id});
             if(value==null)return;
-            try{Clipboard.SetText((string)value["url"]);Notice("已复制订阅地址");}
-            catch{Notice("剪贴板忙，请稍后重试。",true);}
+            CopyText((string)value["url"], "已复制订阅地址");
         }
         void CatalogPage()
         {

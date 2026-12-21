@@ -220,10 +220,7 @@ namespace ProxyPortManager
                 };
                 string label;
                 if (!status.TryGetValue(e.state ?? "",out label)) label = "暂时无法采样，请检查客户端与网络";
-                var script = Btn("复制观察脚本",() => {
-                    try { Clipboard.SetText(e.script); Notice("已复制脚本，请在匹配的客户端配置中手动应用。"); }
-                    catch { Notice("剪贴板忙，请重试。",true); }
-                });
+                var script = Btn("复制观察脚本", () => CopyText(e.script, "已复制脚本，请在匹配的客户端配置中手动应用。"));
                 script.IsEnabled = !String.IsNullOrEmpty(e.script);
                 body.Children.Add(Card(Column(Title(label),Detail(e.issue ?? ""),
                     Row(enable,speed), Detail("已绑定节点自动纳入。单击选择额外节点，最多共 24 个。更改后请先保存，再复制脚本。"),

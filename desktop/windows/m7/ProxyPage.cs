@@ -234,7 +234,7 @@ namespace ProxyPortManager
         void CopyUri(Pool p,bool socks)
         {
             string value=(socks?"socks5h://":"http://")+p.Address;
-            try{Clipboard.SetText(value);Notice("已复制 "+value);}catch{Notice("剪贴板忙，请稍后重试。",true);}
+            CopyText(value, "已复制 " + value);
         }
         async void Rename(Pool p)
         {

@@ -115,8 +115,7 @@ namespace ProxyPortManager
 
         void Copy(Pool pool)
         {
-            try { Clipboard.SetText(pool.Address); Notice("已复制 " + pool.Address); }
-            catch { Notice("剪贴板忙，请稍后重试。", true); }
+            CopyText(pool.Address, "已复制 " + pool.Address);
         }
 
         void Navigate(int target)
