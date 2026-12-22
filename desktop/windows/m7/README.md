@@ -1,4 +1,4 @@
-# Proxy Port Manager · Windows 1.7.1
+# Proxy Port Manager · Windows 1.7.2
 
 本版使用纯 WPF 实现网页布局，详见[逐页对照和检查记录](UI_REVIEW.md)。迁移入口位于「设置 → 系统与诊断 → 从 Docker 迁移到 Windows」。兼容既有安装，支持整机 VPN、订阅与监控。Windows 10/11 x64，.NET Framework 4.8。Docker Desktop 仅用于主动读取旧部署。日常使用没有新增 Windows 服务、启动项、计划任务或后台更新器。
 
@@ -15,7 +15,7 @@
 
 ## Windows 安装向导
 
-双击 `ProxyPortManager-1.7.1-Setup.exe`。全新安装、覆盖升级和同版本修复共用这一个文件。已有桌面版时无需先卸载。请先保存工作并从托盘退出桌面应用，或在向导提示时确认退出。退出会停止桌面代理。若设备尚未恢复，请先在原版完成断开。
+双击 `ProxyPortManager-1.7.2-Setup.exe`。全新安装、覆盖升级和同版本修复共用这一个文件。已有桌面版时无需先卸载。请先保存工作并从托盘退出桌面应用，或在向导提示时确认退出。退出会停止桌面代理。若设备尚未恢复，请先在原版完成断开。
 
 1. 核对欢迎页上的当前版本和目标版本。若已有更高版本的数据，安装程序会阻止降级。
 2. 默认目录为 `%LOCALAPPDATA%\Programs\Proxy Port Manager`。升级时会沿用自定义位置，旧版的默认目录会改用新名称。可手动填写路径或单击「浏览」，改到当前用户可写的本机固定磁盘空目录，例如 `D:\Apps\Proxy Port Manager`。不支持联接、符号链接、磁盘根目录、数据目录或超过 135 个字符的路径。程序盘至少需要 640 MB，用户数据盘需要容纳一份数据副本。
@@ -24,7 +24,7 @@
 
 桌面、开始菜单和「已安装的应用」中统一显示 `Proxy Port Manager`。订阅、代理池和设置继续保存在原用户数据目录，更换程序目录或从 Windows「已安装的应用」卸载时保留。卸载后重装会继续使用已有数据。
 
-仍可在应用内使用同一发布密钥签发的 `ProxyPortManager-1.7.1.ppm` 更新程序内容。要更新安装向导和启动器、调整安装路径或修复，请使用 Setup。安装器没有 Windows Authenticode 证书，发布目录附带 SHA-256 摘要。
+仍可在应用内使用同一发布密钥签发的 `ProxyPortManager-1.7.2.ppm` 更新程序内容。要更新安装向导和启动器、调整安装路径或修复，请使用 Setup。安装器没有 Windows Authenticode 证书，发布目录附带 SHA-256 摘要。
 
 ## 修复自由猫入口
 
@@ -40,7 +40,7 @@
 
 ## 桌面版在线更新
 
-- 从 1.7.0 升级时，请先下载并运行 1.7.1 的 Setup，或在「设置 → 系统与诊断 → 选择更新包」打开 1.7.1 的 .ppm 文件。无需卸载。
+- 从 1.7.0 升级时，请先下载并运行 1.7.2 的 Setup，或在「设置 → 系统与诊断 → 选择更新包」打开 1.7.2 的 .ppm 文件。无需卸载。
 - 从 1.7.1 起，点击左下角版本号或「设置 → 系统与诊断 → 在线更新」。可检查最新正式版、展开更新内容并下载。应用启动时及运行期间每 6 小时检查一次 GitHub Releases，退出后停止检查。
 - 「自动下载更新」默认关闭。开启后发现新版本会在后台下载到本机更新缓存。客户端会核对 SHA-256、发布者签名、包类型和版本。检查失败时可以重试或选择本地签名包。
 - 下载就绪后，先保存工作，点击「立即更新并重启」并确认。应用会停止桌面代理，备份配置并试启动新版本。有未恢复设备时会取消更新。需要回退时请使用「设置 → 系统与诊断 → 回退版本」。
@@ -73,7 +73,7 @@
 
 核对差异表，尤其注意桌面独有的数据。只想查看时点取消。正式启用前需确认外部连接已释放，结束桌面会话、断开桌面设备、关闭桌面 API 和检测任务，并在原部署启用登录时验证原管理账号。输入「确认切换」后才会退出桌面应用。预检十分钟有效，一次性切换授权五分钟有效。
 
-切换程序等待应用退出，重新核对授权、桌面配置、冷备、候选摘要和旧部署状态。复制当前程序和候选数据到新目录后，执行启动检查，提交前再次核对旧部署。失败时保留原激活记录。成功时原子切换，原桌面程序和数据成为新的快捷回退点。此次切换会取代原来的快捷回退点，回退前后可能均显示 1.7.1。
+切换程序等待应用退出，重新核对授权、桌面配置、冷备、候选摘要和旧部署状态。复制当前程序和候选数据到新目录后，执行启动检查，提交前再次核对旧部署。失败时保留原激活记录。成功时原子切换，原桌面程序和数据成为新的快捷回退点。此次切换会取代原来的快捷回退点，回退前后可能均显示 1.7.2。
 
 ## M7.5 · 验收和回退
 
@@ -98,7 +98,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop/windows/m4/compi
 在仓库根目录依次执行下列命令。需在 `.artifacts/windows-m4/` 保留 1.6.7 内测版的 Setup 和 .ppm 作为测试基线，并保留用于拒绝错误签名的 M4 测试密钥包 `.artifacts/windows-m4/test-build/ProxyPortManager-0.2.0.ppm`。在线测试需要保留 1.7.0 的桌面安装包并能访问 GitHub，去掉 `-Live` 可运行离线用例。检查端口 29881 应空闲。脚本使用独立测试标识、目录、快捷方式和注册表项。向导截图写入 `.artifacts/windows-m7/wizard-review/`。
 
 ```powershell
-node desktop/windows/m4/release-check.mjs 1.7.1 --m7
+node desktop/windows/m4/release-check.mjs 1.7.2 --m7
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop/windows/m7/review/online.ps1 -Live
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop/windows/m7/review/verify-setup.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File desktop/windows/m7/review/wizard.ps1

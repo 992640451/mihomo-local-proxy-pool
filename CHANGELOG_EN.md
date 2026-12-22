@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-22
+
+- The Windows desktop app now offers “Repair entry” under My Proxies for Freecat nodes. The wizard waits for the official client to connect before collecting a new address. If the connection drops, you can retry in the same window.
+- After you disconnect the official client, the wizard independently checks the certificate and exit country. Once you approve the change, it retests the node and local port and attempts to restore the previous settings if either check fails. You can repair primary and backup nodes separately.
+- When the clipboard is busy, the app retries copying proxy addresses, subscription links and entry observation scripts. The most recent copy request takes priority.
+
 ## [1.7.1] - 2026-12-18
 
 - **Upgrading from Windows desktop 1.7.0?** Run Setup or download the .ppm file and open it under Settings → System and diagnostics → Select update package. Keep the existing installation. Future desktop updates are available directly in the app.
