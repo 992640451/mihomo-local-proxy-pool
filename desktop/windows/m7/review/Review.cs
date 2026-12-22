@@ -92,6 +92,7 @@ namespace ProxyPortManager
                 window.DialogResult=false;
             }));
             EditPool(null);
+            ReviewCapture();
             state.pools[1].probeState="online";state.pools[1].probeCode="US";state.pools[1].probeDetail="182 ms";
             state.theme="dark";page=0;MainWindow.Width=1385;MainWindow.UpdateLayout();Draw("dark");
             ReviewUpdates("dark");
@@ -101,6 +102,36 @@ namespace ProxyPortManager
             MainWindow.Close();
         }
         bool drawerDrawn;
+        void ReviewCapture()
+        {
+            int step=0;
+            var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+            int attempts=0;
+            timer.Tick+=delegate{
+                var dialog=Windows.OfType<Window>().FirstOrDefault(w=>w.Title=="采集官方入口");
+                if(dialog==null)return;
+                if(++attempts>60){dialog.Close();return;}
+                var controls=Controls(dialog).ToArray();
+                var start=controls.OfType<Button>().Single(b=>!b.IsCancel);
+                bool ready=step==1;
+                string message=ready?"已连接":"等待自由猫连接";
+                if(start.IsEnabled!=ready || (string)start.Content!=(ready?"开始采集":"等待连接") ||
+                    !controls.OfType<TextBlock>().Any(t=>t.Text.StartsWith(message)))return;
+                dialog.UpdateLayout();
+                Capture(dialog,"capture-"+step);
+                if(++step==3)dialog.Close();
+            };
+            timer.Start();
+            try
+            {
+                bool accepted=WaitForClient(29688,"测试节点",()=>{
+                    if(step!=1)throw new UserError("等待自由猫连接。本机混合端口 7892 尚未开始监听。");
+                    return System.Threading.Tasks.Task.FromResult(JObject.FromObject(new {listener=7892}));
+                });
+                if(accepted || step!=3)throw new InvalidDataException("Capture readiness dialog failed.");
+            }
+            finally {timer.Stop();}
+        }
         void ReviewUpdates(string theme)
         {
             currentRelease="1.7.0";

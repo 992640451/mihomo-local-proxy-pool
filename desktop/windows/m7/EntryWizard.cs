@@ -33,6 +33,53 @@ namespace ProxyPortManager
             finally {Working(false);if(quitting)Finish();}
         }
 
+        // Poll only local readiness. Capture still rechecks ownership and the selected
+        // node on every round, even if the user switches clients after this dialog.
+        bool WaitForClient(int port,string name,Func<Task<JObject>> check)
+        {
+            var dialog=new Window{Title="采集官方入口",Owner=MainWindow,Width=540,
+                WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,
+                SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize};
+            var status=Detail("正在检查自由猫连接…");
+            status.MinHeight=44;
+            var next=Btn("开始采集",()=>dialog.DialogResult=true,true);
+            Action<bool> setReady=ready=>{
+                next.IsEnabled=ready;
+                next.Opacity=ready?1:0.5;
+                next.Content=ready?"开始采集":"等待连接";
+            };
+            setReady(false);
+            var cancel=Btn("取消",()=>dialog.DialogResult=false);
+            cancel.IsCancel=true;
+            var content=Column(Title("连接自由猫 · "+port),Detail("请在自由猫中选择以下节点，并打开连接开关。"),
+                Title(name),status,Detail("连接就绪后即可采集。请暂停其他代理流量，采集时会发送 2–3 次 HTTPS 请求。"),
+                Row(cancel,next));
+            dialog.Content=new Border{Padding=new Thickness(24),Child=content};
+            ApplyTheme(dialog);
+            dialog.Loaded+=async delegate{
+                while(dialog.IsVisible)
+                {
+                    try
+                    {
+                        var ready=await check();
+                        if(!dialog.IsVisible)return;
+                        status.Text="已连接 · 已核对订阅、节点和官方混合端口 "+ready["listener"];
+                        setReady(true);
+                    }
+                    catch(Exception error)
+                    {
+                        if(!dialog.IsVisible)return;
+                        setReady(false);
+                        status.Text=error is UserError?error.Message:"暂时无法读取自由猫状态，正在重试…";
+                    }
+                    await Task.Delay(800);
+                }
+            };
+            modal=true;
+            try {return dialog.ShowDialog()==true;}
+            finally {modal=false;}
+        }
+
         async void EntryWizard(Pool pool)
         {
             int port=pool.port;
@@ -57,11 +104,13 @@ namespace ProxyPortManager
             string id=(string)target["id"],name=(string)target["name"];
             var saved=target["saved"].ToArray();
             var record=source.SelectedIndex<saved.Length?(string)saved[source.SelectedIndex]["record"]:null;
-            if(record==null && !Form("采集官方入口",Column(Title(name),
-                Detail("在自由猫中选择上方同名节点，连接后保持客户端打开。"),
-                Detail("请暂停其他代理流量。管理器会通过官方端口发起 2–3 次 HTTPS 请求，核对账号、进程和新连接。")),
-                ()=>"","开始采集"))return;
-            var capture=await EntryStep(new {action="entryCapture",port,id,record},"正在确认节点归属与入口地址…");
+            var readiness=JObject.FromObject(new {action="entryReady",port,id});
+            JObject capture;
+            do
+            {
+                if(record==null && !WaitForClient(port,name,()=>session.ToolAsync(readiness)))return;
+                capture=await EntryStep(new {action="entryCapture",port,id,record},"正在确认节点归属与入口地址…");
+            }while(record==null && capture==null && !quitting);
             if(capture==null)return;
             string ticket=(string)capture["ticket"];
             var summary=name+"    "+target["address"]+"  →  "+capture["address"];

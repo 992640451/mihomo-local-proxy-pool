@@ -114,6 +114,11 @@ namespace ProxyPortManager
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+#if M7_REVIEW
+            // The modal review pumps the dispatcher. Keep its fixture window and
+            // never start a desktop session in the standalone visual review.
+            if(verify)return;
+#endif
             using (var layout = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 MainWindow = (Window)XamlReader.Load(layout);
             Resources = MainWindow.Resources;

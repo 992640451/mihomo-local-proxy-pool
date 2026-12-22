@@ -83,6 +83,7 @@ if ($M5) {
 }
 if ($Review) {
     if (!$M7) { throw 'The visual review requires M7.' }
+    $flags+='/define:M7_REVIEW'
     $reviewDir="$icons\review"
     New-Item -ItemType Directory -Path $reviewDir -Force | Out-Null
     Copy-Item -Path "$Payload\*.dll" -Destination $reviewDir -Force

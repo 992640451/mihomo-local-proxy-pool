@@ -133,6 +133,22 @@ namespace ProxyPortManager
     internal sealed partial class Session
     {
 #if M7
+        static bool CheckCaptureListener(int pid,int port)
+        {
+            int client=System.Diagnostics.Process.GetCurrentProcess().Id;
+            var empty=new int[0];
+            var candidate=new ClientSelection{core=pid,client=client,listener=port};
+            NativeChecks.Assert(EntryTable.Read(client,pid,empty,port)=="occupied");
+            NativeChecks.Assert(EntryTable.Read(pid,client,empty,port)=="unmatched");
+            using(var socket=new TcpClient("127.0.0.1",port))
+            {
+                NativeChecks.Assert(EntryTable.Read(pid,client,empty)=="connected");
+                NativeChecks.Assert(CheckedClientSockets(candidate,empty)=="");
+                NativeChecks.Assert(EntryTable.Read(pid,-1,empty,port)=="unmatched");
+            }
+            return true;
+        }
+
         void EntryRepairChecks(string provider,string id)
         {
             Action<bool> check=NativeChecks.Assert;
@@ -172,9 +188,14 @@ namespace ProxyPortManager
             check(!(bool)sample["skip-cert-verify"] && (string)sample["fingerprint"]==pin);
             sample["name"]="ppm-check";
             var folders=Directory.GetDirectories(profile,"entry-*");
-            check(WithEntryCore(sample,(pid,port)=>EntryTable.Owns(pid,port) && Listening(port)));
+            int closedPort=0;
+            check(WithEntryCore(sample,(pid,port)=>{
+                closedPort=port;
+                return EntryTable.Owns(pid,port) && CheckCaptureListener(pid,port);
+            }));
+            check(EntryTable.Read(-1,-2,new int[0],closedPort)=="waiting");
             check(Directory.GetDirectories(profile,"entry-*").Length==folders.Length);
-            Console.WriteLine("PASS isolated verification listener ownership and cleanup");
+            Console.WriteLine("PASS capture readiness: occupied, unpaired, linked, disconnected, and isolated core cleanup");
             string before=CurrentAddress(id);
             int restored=0;
             Action rollback=()=>{restored++;Reload();};

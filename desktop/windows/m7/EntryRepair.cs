@@ -85,6 +85,12 @@ namespace ProxyPortManager
             Require(plans.ContainsKey(provider) && plans[provider].nodes.Any(n=>n.id==id),"订阅已变化，请重新选择节点。");
             var source=raw[id];
             var accountId=accounts[provider];
+            if(action=="entryReady")
+            {
+                var client=SelectedClient(accountId,(string)source["name"]);
+                CheckedClientSockets(client,new int[0]);
+                return new {client.listener};
+            }
             string scope=EntryScope(accountId,id),revision=RepairRevision(pool,id);
             if(action=="entryCapture")
             {

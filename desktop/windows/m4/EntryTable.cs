@@ -37,14 +37,23 @@ internal static class EntryTable {
         var matches = new List<string>();
         int count = BitConverter.ToInt32(buffer, 0);
         int external = 0;
-        bool listening = false;
+        bool listening = false, occupied = false;
         var pairs = new HashSet<int>();
         var peers = new HashSet<int>();
         for (int i = 0; i < count; i++) {
             int offset = 4 + 24 * i;
             int pid = BitConverter.ToInt32(buffer, offset + 20);
-            if (pid != owner && pid != client) continue;
             int state = BitConverter.ToInt32(buffer, offset);
+            if (state == 2 && activeListener != 0) {
+                uint address = BitConverter.ToUInt32(buffer,offset+4);
+                if (256*buffer[offset+8]+buffer[offset+9]==activeListener &&
+                    (address==0x0100007f || address==0)) {
+                    if (pid==owner) listening=true;
+                    else occupied=true;
+                }
+                continue;
+            }
+            if (pid != owner && pid != client) continue;
             if (state == 5 && buffer[offset + 4] == 127 && buffer[offset + 12] == 127) {
                 int a = 256 * buffer[offset + 8] + buffer[offset + 9];
                 int b = 256 * buffer[offset + 16] + buffer[offset + 17];
@@ -52,13 +61,7 @@ internal static class EntryTable {
                 else pairs.Add((a << 16) | b);
             }
             if (pid != owner) continue;
-            if (state == 2) {
-                if (activeListener==0) return "connected";
-                if (256*buffer[offset+8]+buffer[offset+9]==activeListener &&
-                    (BitConverter.ToUInt32(buffer,offset+4)==0x0100007f || BitConverter.ToUInt32(buffer,offset+4)==0))
-                    listening=true;
-                continue;
-            }
+            if (state == 2) return "connected";
             if (state != 5 || buffer[offset + 12] == 127) continue;
             int port = 256 * buffer[offset + 16] + buffer[offset + 17];
             if (activeListener==0 && port > 1023 && ++external > 5) return "burst";
@@ -66,7 +69,9 @@ internal static class EntryTable {
             int local = 256 * buffer[offset + 8] + buffer[offset + 9];
             matches.Add(local + ":" + port + ":" + new IPAddress(BitConverter.ToUInt32(buffer, offset + 12)));
         }
-        if (!pairs.Overlaps(peers) || (activeListener!=0 && !listening)) return "unmatched";
+        if (activeListener!=0 && occupied) return "occupied";
+        if (activeListener!=0 && !listening) return "waiting";
+        if (!pairs.Overlaps(peers)) return "unmatched";
         return "watching " + String.Join(",", matches);
     }
 }

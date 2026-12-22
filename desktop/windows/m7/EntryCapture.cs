@@ -46,12 +46,24 @@ namespace ProxyPortManager
             return c;
         }
 
+        static string CheckedClientSockets(ClientSelection c,int[] remotePorts)
+        {
+            string line=EntryTable.Read(c.core,c.client,remotePorts,c.listener);
+            switch(line)
+            {
+                case "waiting": throw new UserError("等待自由猫连接。本机混合端口 "+c.listener+" 尚未开始监听。");
+                case "occupied": throw new UserError("混合端口 "+c.listener+" 已被其他程序占用，请检查自由猫的代理端口设置。");
+                case "unmatched": throw new UserError("混合端口已打开，正在等待自由猫客户端与内核建立关联。");
+            }
+            Require(line.StartsWith("watching "),"无法确认自由猫连接状态。");
+            return line.Substring(9);
+        }
+
         static Dictionary<string,string> LiveEntries(ClientSelection c,int port)
         {
-            string line=EntryTable.Read(c.core,c.client,new[]{port},c.listener);
-            Require(line.StartsWith("watching "),"请连接指定节点并等待客户端启动，确认混合端口由官方内核监听。");
+            string line=CheckedClientSockets(c,new[]{port});
             var found=new Dictionary<string,string>();
-            foreach(string tuple in line.Substring(9).Split(new[]{','},StringSplitOptions.RemoveEmptyEntries))
+            foreach(string tuple in line.Split(new[]{','},StringSplitOptions.RemoveEmptyEntries))
             {
                 string ip=tuple.Split(':')[2];
                 if(ValidEntryIp(ip))found[tuple]=ip;
