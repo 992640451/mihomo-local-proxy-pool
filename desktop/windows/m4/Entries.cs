@@ -142,12 +142,16 @@ namespace ProxyPortManager
                 sampler=new Timer(SampleEntries,null,100,100);
         }
 
-        static string ClientState(Entry plan,string accountId)
+        static string ClientDatabase()
         {
             var names=from directory in new[]{Environment.SpecialFolder.ApplicationData,Environment.SpecialFolder.LocalApplicationData}
                       from folder in new[]{@"ziyoumao\ziyoumao","ziyoumao"}
                       select Path.Combine(Environment.GetFolderPath(directory),folder,"database.sqlite");
-            string file=names.FirstOrDefault(File.Exists);
+            return names.FirstOrDefault(File.Exists);
+        }
+        static string ClientState(Entry plan,string accountId)
+        {
+            string file=ClientDatabase();
             if(file==null) return "missing";
             var root=Path.GetDirectoryName(file);
             var cfg=Files.Read(Path.Combine(root,"shared_preferences.json"))["flutter.config"];
@@ -275,46 +279,61 @@ namespace ProxyPortManager
 #endif
         {
             if(testing || !PublicAddress(IPAddress.Parse(address)) || String.IsNullOrWhiteSpace((string)node["sni"])) return false;
+            var proxy=new JObject {{"type","trojan"},{"name","ppm-check"},{"server",address},{"port",node["port"]},
+                {"password",node["password"]},{"sni",node["sni"]},{"skip-cert-verify",false}};
+            return WithEntryCore(proxy,(pid,port)=>{
+                string country=null;
+                for(int i=0;i<2;i++)
+                {
+                    if(!EntryTable.Owns(pid,port)) return false;
+                    var result=QueryExit(port,false);
+                    var code=(string)result["country_code"];
+                    if(String.IsNullOrEmpty(code) || (country!=null && code!=country)) return false;
+                    country=code;
+                }
+#if M6
+                test.country=country;
+                string region=RegionFromName((string)node["name"]);
+                return region=="ZZ" || region=="EU" || region==country;
+#else
+                string name=(string)node["name"];
+                var expected=Regex.Match(name,@"(?:^|[\s|_\-\[【])([A-Z]{2})(?:$|[\s\d|_\-\]】])");
+                if(expected.Success && expected.Groups[1].Value!="EU" && expected.Groups[1].Value!=country) return false;
+                return true;
+#endif
+            });
+        }
+
+        T WithEntryCore<T>(JObject proxy,Func<int,int,T> check,string adapter=null)
+        {
             string path=Local("entry-"+Guid.NewGuid().ToString("N"));
             var listener=new TcpListener(IPAddress.Loopback,0);
             listener.Start();
             int port=((IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
-            var proxy=new JObject {{"type","trojan"},{"name","ppm-check"},{"server",address},{"port",node["port"]},
-                {"password",node["password"]},{"sni",node["sni"]},{"skip-cert-verify",false}};
             Directory.CreateDirectory(path);
             try
             {
-                Files.Save(Path.Combine(path,"config.yaml"),new JObject {
+                var config=new JObject {
                     {"mixed-port",port},{"bind-address","127.0.0.1"},{"allow-lan",false},
-                    {"proxies",new JArray(proxy)},{"rules",new JArray("MATCH,ppm-check")}});
+                    {"proxies",new JArray(proxy)},{"rules",new JArray("MATCH,ppm-check")}};
+                if(adapter!=null)config["interface-name"]=adapter;
+                Files.Save(Path.Combine(path,"config.yaml"),config);
                 using(var job=new WorkerJob(Path.Combine(root,@"runtime\mihomo.exe"),"-d \""+path+"\""))
                 {
                     for(int i=0;i<30 && !EntryTable.Owns(job.ProcessId,port);i++) Thread.Sleep(100);
-                    string country=null;
-                    for(int i=0;i<2;i++)
+                    Require(EntryTable.Owns(job.ProcessId,port),"独立验证内核未启动，请检查本地端口。");
+                    using(var worker=Process.GetProcessById(job.ProcessId))
                     {
-                        if(!EntryTable.Owns(job.ProcessId,port)) return false;
-                        var result=QueryExit(port,false);
-                        var code=(string)result["country_code"];
-                        if(String.IsNullOrEmpty(code) || (country!=null && code!=country)) return false;
-                        country=code;
+                        try {return check(job.ProcessId,port);}
+                        finally {job.Dispose();worker.WaitForExit(3000);}
                     }
-#if M6
-                    test.country=country;
-                    string region=RegionFromName((string)node["name"]);
-                    return region=="ZZ" || region=="EU" || region==country;
-#else
-                    string name=(string)node["name"];
-                    var expected=Regex.Match(name,@"(?:^|[\s|_\-\[【])([A-Z]{2})(?:$|[\s\d|_\-\]】])");
-                    if(expected.Success && expected.Groups[1].Value!="EU" && expected.Groups[1].Value!=country) return false;
-                    return true;
-#endif
                 }
             }
             finally
             {
                 Layout.Plain(path);
+                File.Delete(Path.Combine(path,"config.yaml"));
                 foreach(var file in Directory.GetFiles(path)) File.Delete(file);
                 Directory.Delete(path);
             }

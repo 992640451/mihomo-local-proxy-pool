@@ -25,7 +25,7 @@ internal static class EntryTable {
     }
 
     // TCP_TABLE_OWNER_PID_ALL, AF_INET. Only emit target process connections.
-    public static string Read(int owner, int client, int[] ports) {
+    public static string Read(int owner, int client, int[] ports, int activeListener=0) {
         int size = buffer.Length;
         uint code = GetExtendedTcpTable(buffer, ref size, false, 2, 5, 0);
         if (code == 122 && size <= 16777216) {
@@ -37,6 +37,7 @@ internal static class EntryTable {
         var matches = new List<string>();
         int count = BitConverter.ToInt32(buffer, 0);
         int external = 0;
+        bool listening = false;
         var pairs = new HashSet<int>();
         var peers = new HashSet<int>();
         for (int i = 0; i < count; i++) {
@@ -51,15 +52,21 @@ internal static class EntryTable {
                 else pairs.Add((a << 16) | b);
             }
             if (pid != owner) continue;
-            if (state == 2) return "connected";
+            if (state == 2) {
+                if (activeListener==0) return "connected";
+                if (256*buffer[offset+8]+buffer[offset+9]==activeListener &&
+                    (BitConverter.ToUInt32(buffer,offset+4)==0x0100007f || BitConverter.ToUInt32(buffer,offset+4)==0))
+                    listening=true;
+                continue;
+            }
             if (state != 5 || buffer[offset + 12] == 127) continue;
             int port = 256 * buffer[offset + 16] + buffer[offset + 17];
-            if (port > 1023 && ++external > 5) return "burst";
+            if (activeListener==0 && port > 1023 && ++external > 5) return "burst";
             if (Array.IndexOf(ports, port) < 0) continue;
             int local = 256 * buffer[offset + 8] + buffer[offset + 9];
             matches.Add(local + ":" + port + ":" + new IPAddress(BitConverter.ToUInt32(buffer, offset + 12)));
         }
-        if (!pairs.Overlaps(peers)) return "unmatched";
+        if (!pairs.Overlaps(peers) || (activeListener!=0 && !listening)) return "unmatched";
         return "watching " + String.Join(",", matches);
     }
 }

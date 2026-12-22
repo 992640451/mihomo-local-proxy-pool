@@ -288,6 +288,12 @@ namespace ProxyPortManager
             var more=ActionButton("","DotsThree",delegate{},false,true);more.ToolTip="更多操作";
             var verifyExit=Option("验证出口分布（8 次）",()=>Distribution(p));verifyExit.IsEnabled=valid;
             var actionsList=new List<MenuItem>();
+            if(valid && p.strategy!="session-round-robin" &&
+                state.entries.Any(e=>nodes.Any(n=>n.providerId==e.id && n.type=="trojan")))
+            {
+                actionsList.Add(Option("修复入口",()=>EntryWizard(p)));
+                if(failed || partial)status.Children.Add(Flat(Text("修复入口",13,Slate,true),()=>EntryWizard(p)));
+            }
             foreach(var entry in state.entries.Where(e=>nodes.Any(n=>n.providerId==e.id)))
                 actionsList.Add(Option("查看入口详情 · "+entry.name,async()=>{page=5;await Send(new{action="entry",entry.id});}));
             var change=Option("修改代理 / 切换节点",()=>EditPool(p));

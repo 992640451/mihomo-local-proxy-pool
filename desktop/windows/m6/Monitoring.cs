@@ -91,6 +91,9 @@ namespace ProxyPortManager
                 {
                     Parallel.ForEach(work,new ParallelOptions{MaxDegreeOfParallelism=parallel},(target,loop)=>{
                         var pool=target.pool;
+#if M7
+                        int good=0;
+#endif
                         for(int i=0;i<(pool==null?1:attempts);i++)
                         {
                             lock(gate)
@@ -114,6 +117,17 @@ namespace ProxyPortManager
                             {
                                 if(closed || job.cancelled){loop.Stop();return;}
                                 RecordObservation(pool==null?"node":"port",target.id,ms,exit);
+#if M7
+                                if(pool!=null)
+                                {
+                                    if(ms>=0)good++;
+                                    if(i+1==attempts)
+                                        probes[pool.port]=new ProbeStatus{
+                                            state=good==0?"offline":good==attempts?"online":"partial",
+                                            detail=good+" / "+attempts,
+                                            description="端口监控 · "+attempts+" 次检测，成功 "+good+" 次"};
+                                }
+#endif
                                 job.done++;
                                 if(ms<0)job.failed++;
                             }

@@ -92,7 +92,20 @@ namespace ProxyPortManager
             Require(CanProbe(p) && CoreAlive() && EntryTable.Owns(process.Id,port),"端口不可用。");
             JObject result;
             try {result=QueryExit(port,p.protocol=="SOCKS5");}
-            catch {RecordObservation("port",port.ToString(),-1,null);TrimHistory();throw;}
+            catch(Exception error)
+            {
+                RecordObservation("port",port.ToString(),-1,null);
+                TrimHistory();
+#if M7
+                if(p.ids.Any(id=>plans.Values.Any(plan=>plan.nodes.Any(n=>n.id==id))))
+                {
+                    string reason=error is UserError?error.Message:"出口请求未完成。";
+                    probes[port].description=reason+"可使用「修复入口」检查节点。";
+                    throw new UserError(probes[port].description);
+                }
+#endif
+                throw;
+            }
             RecordObservation("port",port.ToString(),(int)result["latencyMs"],result);
             TrimHistory();
 #else

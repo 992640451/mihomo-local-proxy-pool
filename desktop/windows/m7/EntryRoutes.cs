@@ -1,0 +1,123 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.NetworkInformation;
+using Newtonsoft.Json.Linq;
+
+namespace ProxyPortManager
+{
+    internal sealed partial class Session
+    {
+        // Imported migration data is immutable. Only a verified live commit can replace
+        // the encrypted overrides file. A crash before that point reopens the old route.
+        readonly Dictionary<string,JObject> confirmedEntries=new Dictionary<string,JObject>();
+        string OverrideFile {get{return Local("entry-overrides.json");}}
+        JObject overrides;
+        bool overrideReadError;
+
+        string EntryScope(string accountId,string id)
+        {
+            var node=(JObject)raw[id].DeepClone();
+            node.Remove("name");
+            return SecretBox.Hex(accountId+"|"+id+"|"+Files.Json(node));
+        }
+
+        void LoadConfirmedEntries()
+        {
+            confirmedEntries.Clear();
+            overrides=new JObject();
+            overrideReadError=false;
+            if(!File.Exists(OverrideFile))return;
+            try
+            {
+                var data=Files.Parse(box.Open((string)Files.Read(OverrideFile)["protected"]));
+                Require((int)data["version"]==1,"修复记录版本无效。");
+                overrides=(JObject)data["routes"];
+                var networks=new HashSet<string>(NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n=>n.OperationalStatus==OperationalStatus.Up).Select(EntryNetwork));
+                foreach(var source in Subs.Query("SELECT id,url_encrypted FROM subscriptions WHERE enabled=1 AND source_type='url'"))
+                {
+                    var key=AccountKey(box.Open((string)source["url_encrypted"]));
+                    if(key==null)continue;
+                    foreach(var node in view.nodes.Where(n=>n.providerId==(string)source["id"] && n.type=="trojan"))
+                    {
+                        var saved=overrides[node.id] as JObject;
+                        if(saved!=null && ValidEntryIp((string)saved["ip"]) && networks.Contains((string)saved["network"]) &&
+                            (string)saved["scope"]==EntryScope(key,node.id))
+                            confirmedEntries[node.id]=saved;
+                    }
+                }
+            }
+            catch
+            {
+                confirmedEntries.Clear();
+                overrideReadError=true;
+            }
+        }
+
+        string CurrentAddress(string id)
+        {
+            JObject route;
+            string ip;
+            if(confirmedEntries.TryGetValue(id,out route))return (string)route["ip"];
+            return importedRoutes.TryGetValue(id,out ip)?ip:(string)raw[id]["server"];
+        }
+
+        static string MaskEntry(string ip)
+        {
+            return ValidEntryIp(ip)?String.Join(".",ip.Split('.').Take(2))+".*.*":"订阅域名";
+        }
+
+        void CommitEntry(EntryDraft draft,Action reload,Action check,Action rollback)
+        {
+            JObject previous;
+            confirmedEntries.TryGetValue(draft.id,out previous);
+            var next=(JObject)overrides.DeepClone();
+            var route=draft.Route();
+            next[draft.id]=route;
+            confirmedEntries[draft.id]=route;
+            try
+            {
+                reload();
+                check();
+                Files.Save(OverrideFile,new {@protected=box.Seal(Files.Json(new {version=1,routes=next}))});
+                overrides=next;
+            }
+            catch(Exception problem)
+            {
+                if(previous==null)confirmedEntries.Remove(draft.id);
+                else confirmedEntries[draft.id]=previous;
+                try {rollback();}
+                catch
+                {
+                    LogOperation("entryRollback",false);
+                    throw new UserError("新入口未保存，旧配置重载失败。请检查端口并重新打开桌面版。");
+                }
+                LogOperation("entryRollback",true);
+                throw new UserError("已回滚到原入口。"+Error(problem));
+            }
+        }
+
+        void ApplyEntry(EntryDraft draft,Pool pool)
+        {
+            Require(!overrideReadError,"无法读取原有修复记录，已保留原文件。");
+            Require(!sessions.Any() && devices.Count==0 && !Pools().Any(p=>p.browserState=="running"),
+                "配置重载前请先结束活动会话、断开设备并关闭已接入的浏览器。绑定关系将保留。");
+            Require(CoreAlive() && EntryTable.Owns(process.Id,pool.port),"端口不可用，请先恢复本地内核。");
+            foreach(int port in draft.affected)probes.Remove(port);
+            CommitEntry(draft,Reload,()=>{
+                // The selected fallback may be a healthy sibling. Test the changed outbound
+                // by name as well as the actual listener before accepting either result.
+                Require(Measure(draft.id,HealthUrl,8500)>=0,"新入口在正式内核上未通过独立节点测试。");
+                var regions=pool.ids.Select(id=>RegionFromName((string)raw[id]["name"])).Distinct().ToArray();
+                string region=regions.Length==1?regions[0]:"ZZ";
+                CheckExit(process.Id,pool.port,pool.protocol=="SOCKS5",region);
+                if(pool.protocol=="Mixed")CheckExit(process.Id,pool.port,true,region);
+                Require(EntryNetwork(DirectInterface(draft.ip))==draft.network,"复测期间网络发生变化。");
+            },RestoreCore);
+            probes[pool.port]=new ProbeStatus{state="online",detail="端口复测通过",
+                description="已单独验证 "+raw[draft.id]["name"]+"。其他节点需要分别验证。"};
+        }
+    }
+}

@@ -48,6 +48,9 @@ namespace ProxyPortManager
             }
 #endif
             LoadImportedRoutes();
+#if M7
+            LoadConfirmedEntries();
+#endif
             dns=SubscriptionDns();
             view.subscriptions=Subs.Query(@"SELECT s.*,a.node_count FROM subscriptions s LEFT JOIN subscription_snapshots a
                 ON a.id=s.active_snapshot_id ORDER BY priority DESC,created_at").Select(r=>new Subscription {

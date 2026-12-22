@@ -132,6 +132,73 @@ namespace ProxyPortManager
 
     internal sealed partial class Session
     {
+#if M7
+        void EntryRepairChecks(string provider,string id)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            var a=new HashSet<string>{"192.0.2.1"};
+            var b=new HashSet<string>{"192.0.2.1","192.0.2.2"};
+            check(UniqueEntry(new[]{a,b})=="192.0.2.1");
+            try {UniqueEntry(new[]{b,b});check(false);}catch(UserError){}
+            check(!ValidEntryIp("127.0.0.1") && !ValidEntryIp("192.168.0.2"));
+            var url="https://frontsubapi.miaowuppaa.com/api/v1/client/subscribe?token=fixture";
+            var row=JObject.FromObject(new {url,current_group_name="Group",selected_map="{\"Group\":\"Test-2\"}"});
+            check(SelectedNode(row,accounts[provider],"Test-2"));
+            check(!SelectedNode(row,"unknown","Test-2") && !SelectedNode(row,accounts[provider],"Test-1"));
+            var sample=(JObject)raw[id].DeepClone();
+            check(!CanConfirmPin(sample,true));
+            sample["skip-cert-verify"]=true;
+            check(!CanConfirmPin(sample,false) && CanConfirmPin(sample,true));
+            var pin=new string('a',64);
+            var adapter=System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .First(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up);
+            var draft=new EntryDraft{id=id,ip="192.0.2.1",scope=EntryScope(accounts[provider],id),
+                pin=pin,network=EntryNetwork(adapter),country="BR"};
+            draftEntry=draft;
+            draft.revision="initial";
+            check(RequireDraft(draft.ticket,id,draft.scope,"initial")==draft);
+            Action<string,string,string> reject=(ticket,scope,revision)=>{
+                try {RequireDraft(ticket,id,scope,revision);check(false);}catch(UserError){}
+            };
+            reject("stale",draft.scope,"initial");
+            reject(draft.ticket,"changed","initial");
+            reject(draft.ticket,draft.scope,"changed");
+            draft.expires=Files.Now-1;
+            reject(draft.ticket,draft.scope,"initial");
+            draftEntry=null;
+            check(EntryHealth(JObject.FromObject(new {alive=false,history=new[]{new {delay=0}}}))=="上次检测失败");
+            check(EntryHealth(null)=="未检测");
+            SetEntry(sample,draft.Route());
+            check(!(bool)sample["skip-cert-verify"] && (string)sample["fingerprint"]==pin);
+            sample["name"]="ppm-check";
+            var folders=Directory.GetDirectories(profile,"entry-*");
+            check(WithEntryCore(sample,(pid,port)=>EntryTable.Owns(pid,port) && Listening(port)));
+            check(Directory.GetDirectories(profile,"entry-*").Length==folders.Length);
+            Console.WriteLine("PASS isolated verification listener ownership and cleanup");
+            string before=CurrentAddress(id);
+            int restored=0;
+            Action rollback=()=>{restored++;Reload();};
+            try {CommitEntry(draft,Reload,()=>{throw new UserError("模拟端口失败");},rollback);check(false);}
+            catch(UserError e){check(e.Message.Contains("已回滚"));}
+            check(CurrentAddress(id)==before && restored==1 && !File.Exists(OverrideFile));
+            CommitEntry(draft,Reload,()=>check(File.ReadAllText(Config).Contains(pin)),rollback);
+            string encrypted=File.ReadAllText(OverrideFile);
+            check(!encrypted.Contains(pin) && !encrypted.Contains(draft.ip));
+            LoadNodes();
+            check(CurrentAddress(id)==draft.ip && (string)raw[id]["server"]==before);
+            draft.ip="192.0.2.2";
+            try {CommitEntry(draft,()=>{throw new IOException();},()=>check(false),rollback);check(false);}
+            catch(UserError e){check(e.Message.Contains("已回滚"));}
+            check(restored==2 && CurrentAddress(id)=="192.0.2.1" && File.ReadAllText(OverrideFile)==encrypted);
+            var changed=EntryScope(accounts[provider],id);
+            check(changed!=EntryScope("different",id));
+            File.Delete(OverrideFile);
+            LoadNodes();
+            Reload();
+            check(CurrentAddress(id)==before);
+            Console.WriteLine("PASS entry attribution, ambiguity, trust, encrypted overrides, reload, and rollback");
+        }
+#endif
         internal void Fixtures(string dir)
         {
             StartAsync(dir,true).GetAwaiter().GetResult();
@@ -161,6 +228,9 @@ namespace ProxyPortManager
             Execute(JObject.FromObject(new {action="saveEntry",id,enabled=false,speed="balanced",extra=new[]{first}}));
             NativeChecks.Assert(sampler==null && original==File.ReadAllText(Config));
             Console.WriteLine("PASS remote refresh rollback, redaction, entry plan, phase ambiguity and no live edits");
+#if M7
+            EntryRepairChecks(id,first);
+#endif
             Execute(JObject.FromObject(new {action="savePool",port=29600,ids=new[]{first},strategy="select",protocol="Mixed",enabled=false}));
             string template="proxies: [{name: Test-2, type: trojan, server: rotated.example.invalid, port: 20252, sni: example.invalid, password: test-secret}]";
             fetch=url=>template;

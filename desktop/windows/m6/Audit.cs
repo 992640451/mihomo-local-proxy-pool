@@ -22,6 +22,8 @@ namespace ProxyPortManager
             {"finishHealth","批量检测结果"},{"scheduledHealth","定时检测结果"},{"healthSettings","更新检测参数"},
             {"exportDiagnostics","生成诊断报告"},{"export","生成加密备份"},{"plan","预检恢复包"},{"apply","恢复配置"},
 #if M7
+            {"entryCapture","采集选定节点入口"},{"entryInspect","检查入口连接与证书"},
+            {"entryVerify","独立验证入口"},{"entryApply","应用入口并复测"},{"entryRollback","恢复原入口"},
             {"queueLight","安排清理后接入"},{"cancelLight","取消接入"},{"appearance","修改外观"},
             {"pathDiagnostics","设备网络诊断"},{"verifyLight","验证轻量代理"},{"copySource","复制订阅地址"},{"renameAlias","重命名代理"},{"verifyDistribution","验证出口分布"},
             {"migrationCompare","对比 Docker 副本"},{"migrationBackup","创建双卷冷备"},{"migrationPrepare","生成候选配置"},

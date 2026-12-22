@@ -218,6 +218,10 @@ namespace ProxyPortManager
                 node["name"]="ppm-node-"+id;
                 string address;
                 if (importedRoutes.TryGetValue(id,out address)) node["server"]=address;
+#if M7
+                JObject confirmed;
+                if(confirmedEntries.TryGetValue(id,out confirmed)) SetEntry(node,confirmed);
+#endif
                 proxies.Add(node);
             }
             var config=new JObject {

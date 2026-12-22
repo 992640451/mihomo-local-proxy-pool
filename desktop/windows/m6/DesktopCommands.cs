@@ -24,6 +24,9 @@ namespace ProxyPortManager
                         switch(action)
                         {
 #if M7
+                            case "entryPlan": case "entryCapture": case "entryInspect":
+                            case "entryVerify": case "entryApply":
+                                result=RepairEntry(action,input);break;
                             case "pathDiagnostics": result=PathDiagnostics(input);break;
                             case "copySource":
                                 string id=(string)input["id"];
