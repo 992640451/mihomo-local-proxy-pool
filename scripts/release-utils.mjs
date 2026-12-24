@@ -38,7 +38,7 @@ export function portableMatrix(manifest) {
   const targets = [
     ['win32', 'windows', 'x64', 'windows-2025'], ['win32', 'windows', 'arm64', 'windows-11-arm'],
     ['linux', 'linux', 'x64', 'ubuntu-24.04'], ['linux', 'linux', 'arm64', 'ubuntu-24.04-arm'],
-    ['darwin', 'macos', 'x64', 'macos-15-intel'], ['darwin', 'macos', 'arm64', 'macos-15'],
+    ['darwin', 'macos', 'x64', 'macos-15-intel'], ['darwin', 'macos', 'arm64', 'macos-26'],
   ].filter(([platform, , arch]) => manifest.targets?.[`${platform}-${arch}`])
   if (!targets.length) throw new Error('Mihomo 清单没有可发布目标')
   for (const [platform, , arch] of targets) {
