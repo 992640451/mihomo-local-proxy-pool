@@ -3,6 +3,7 @@ param(
   [string]$AndroidJar = "$env:ANDROID_HOME\platforms\android-35\android.jar",
   [string]$BuildTools = "$env:ANDROID_HOME\build-tools\35.0.0",
   [switch]$PathCheck,
+  [switch]$Desktop,
   [switch]$Gateway
 )
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,8 @@ if ($Gateway) {
     } finally { Pop-Location }
     return
 }
+$key = "$out\lab-debug.jks"
+if ($Desktop) { $out = Join-Path $out 'desktop' }
 $bin = Join-Path $JavaHome 'bin'
 $stage = Join-Path $out ([guid]::NewGuid().ToString('N'))
 $classes = Join-Path $stage 'classes'
@@ -35,7 +38,6 @@ Invoke-AndroidBuildStep $java @('-cp',"$BuildTools\lib\d8.jar",'com.android.tool
 Invoke-AndroidBuildStep "$BuildTools\aapt2.exe" @('link','-I',$AndroidJar,'--manifest',"$source\AndroidManifest.xml",'-o',"$stage\plain.apk")
 Invoke-AndroidBuildStep "$bin\jar.exe" @('uf',"$stage\plain.apk",'-C',$dex,'classes.dex')
 Invoke-AndroidBuildStep "$BuildTools\zipalign.exe" @('-f','4',"$stage\plain.apk","$stage\aligned.apk")
-$key = "$out\lab-debug.jks"
 if (!(Test-Path -LiteralPath $key)) {
     Invoke-AndroidBuildStep "$bin\keytool.exe" @('-genkeypair','-keystore',$key,'-storepass','android','-alias','lab','-dname','CN=PPM local test only','-keyalg','RSA','-validity','365')
 }

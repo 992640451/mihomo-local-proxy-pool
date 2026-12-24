@@ -49,11 +49,11 @@ public final class PoolVpn extends VpnService {
         manager.createNotificationChannel(new NotificationChannel("tun", "整机代理", NotificationManager.IMPORTANCE_LOW));
         startForeground(2, new Notification.Builder(this, "tun")
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("PPM · MuMu 整机代理")
+            .setContentTitle("PPM · 整机代理")
             .setContentText("通过电脑端代理池转发，通道断开时暂停联网").setOngoing(true).build());
         try {
             server = new LocalServerSocket("ppm.tun." + key.substring(0, 16));
-            tun = new Builder().setSession("PPM MuMu TUN").setMtu(MTU).setMetered(false)
+            tun = new Builder().setSession("PPM Android TUN").setMtu(MTU).setMetered(false)
                 .addAddress("198.18.0.1", 30).addAddress("fdad:7070:6d00::1", 126)
                 .addDnsServer("198.18.0.2").addDnsServer("fdad:7070:6d00::2")
                 .addRoute("0.0.0.0", 0).addRoute("::", 0)

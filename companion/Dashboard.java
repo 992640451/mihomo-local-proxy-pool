@@ -27,7 +27,7 @@ public final class Dashboard extends Activity {
         body.setPadding(dp(26), dp(68), dp(26), dp(40));
         body.setBackgroundColor(Color.rgb(243,247,250));
         label(body, "PPM   /   NETWORK LAB", 14, 0x006c68, true);
-        label(body, "MuMu 网络自检", 30, 0x13273a, true);
+        label(body, "Android 网络自检", 30, 0x13273a, true);
         state = label(body, "等待电脑端发起", 22, 0x006c68, true);
         details = label(body, "通过代理池项目的 companion/run.mjs 启动本次验证。", 16, 0x26465d, false);
         label(body, "仅检测本应用的合成流量。测试结束或点击停止后释放虚拟网卡，不接管其他应用。", 14, 0x536879, false);

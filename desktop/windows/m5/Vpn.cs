@@ -90,7 +90,7 @@ namespace ProxyPortManager
                 CheckState(current=="","其他 VPN 会话已接管设备。");
                 Thread.Sleep(400);
             }while(timer.ElapsedMilliseconds<60000);
-            throw new UserError("未获得 VPN 授权，请在 MuMu 中允许连接后重试。");
+            throw new UserError("未获得 VPN 授权，请在模拟器中允许连接后重试。");
         }
         void Link(Device d,Binding b,string key)
         {
@@ -118,13 +118,13 @@ namespace ProxyPortManager
         {
             CheckState(!readOnly && !journal.ContainsKey(id) && port>=29600 && port<=29699 && PoolReady(port),
                 "请先断开已有连接，并选择可用的 Mixed 代理池。");
-            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.mumu);
-            CheckState(d!=null,"整机接入仅支持唯一、已授权的本机 MuMu。");
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.LocalEmulator);
+            CheckState(d!=null,"整机接入需要已授权、可确认归属的本机 MuMu 或 Genymotion 实例。");
             CheckState(Clear(Current(d)) && VpnIdle(d),"设备已有代理、VPN 或状态未知，请先在原应用中断开。");
             CompanionFiles.Verify(root,"ppm-tun.exe");
             var packages=adb.Shell(d.serial,"pm list packages --user current --show-versioncode org.localprobe")
                 .Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
-            CheckState(packages.All(line=>line.StartsWith("package:")),"无法检查 MuMu 应用列表。");
+            CheckState(packages.All(line=>line.StartsWith("package:")),"无法检查模拟器应用列表。");
             PrepareApp(d,packages,false);
             bool probe=true;
             try { PrepareApp(d,packages,true); } catch {probe=false;}
@@ -172,7 +172,7 @@ namespace ProxyPortManager
             d.port=b.port;
             d.mode="tun";
             d.state=b.enabled?"reconnecting":"pending";
-            if(readOnly || !d.mumu) return;
+            if(readOnly || !d.LocalEmulator) return;
             try
             {
                 if(!b.enabled)
@@ -223,7 +223,7 @@ namespace ProxyPortManager
             IGateway gateway;
             if(readOnly || !journal.TryGetValue(id,out b) || !b.Whole || !b.enabled)
                 throw new UserError("请先连接整机 VPN。");
-            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.mumu);
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.LocalEmulator);
             string key=Key(b);
             reports.Remove(id);
             if(d==null || !Installed(d,true) || !gateways.TryGetValue(id,out gateway) || !gateway.Alive ||

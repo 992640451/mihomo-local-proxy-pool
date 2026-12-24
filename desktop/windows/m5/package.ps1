@@ -7,8 +7,10 @@ if(!(Test-Path -LiteralPath $go)){ $go=(Get-Command go.exe).Source }
 $dest=Join-Path $Payload 'runtime'
 # Use the locally signed APKs without rebuilding or replacing Docker's live files.
 foreach($file in 'ppm-lab.apk','ppm-path-check.apk'){
-    if(!(Test-Path -LiteralPath "$local\$file")){throw "Missing $file. See companion/build.ps1."}
-    Copy-Item -LiteralPath "$local\$file" -Destination $dest -Force
+    $apk="$local\desktop\$file"
+    if(!(Test-Path -LiteralPath $apk)){ $apk="$local\$file" }
+    if(!(Test-Path -LiteralPath $apk)){throw "Missing $file. See companion/build.ps1."}
+    Copy-Item -LiteralPath $apk -Destination $dest -Force
 }
 $original=$env:GOMODCACHE
 Push-Location "$root\companion\gateway"

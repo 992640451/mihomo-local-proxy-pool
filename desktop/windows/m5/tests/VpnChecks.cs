@@ -18,12 +18,14 @@ namespace ProxyPortManager
         internal bool vpnBusy,offline,denied,failCheck,failLink,oldApp,installed,changed;
         internal int installs,starts,stops,links;
         internal string active="",boot="boot-a";
+        internal Device instance;
         internal Dictionary<int,string> forwards=new Dictionary<int,string>{{50001,"localabstract:ppm.tun.ffffffffffffffff"}};
         internal MockLink worker;
         public Device[] Discover()
         {
             if(offline)return new Device[0];
-            return new[]{new Device{id="qa",mumu=true,serial=Serial,state="device",boot=boot}};
+            return new[]{instance==null?new Device{id="qa",mumu=true,serial=Serial,state="device",boot=boot}:
+                new Device{id=instance.id,serial=instance.serial,state=instance.state,boot=boot,verifiedGenymotion=instance.verifiedGenymotion}};
         }
         public string Shell(string serial,string command)
         {
@@ -44,7 +46,7 @@ namespace ProxyPortManager
             throw new InvalidOperationException();
         }
         public string Reverse(string s,string c){throw new InvalidOperationException();}
-        public string ListForwards(){return String.Join("\n",forwards.Select(k=>Serial+" tcp:"+k.Key+" "+k.Value));}
+        public string ListForwards(){return String.Join("\n",forwards.Select(k=>(instance==null?Serial:instance.serial)+" tcp:"+k.Key+" "+k.Value));}
         public int Forward(string s,string target){links++;forwards.Add(50001+links,target);return 50001+links;}
         public void Remove(string s,int p){NativeChecks.Assert(p!=50001);forwards.Remove(p);}
         public string Probe(string s)
@@ -160,6 +162,49 @@ namespace ProxyPortManager
             manager.Dispose();
             check(adb.active=="" && adb.forwards.Count==1 && !adb.worker.Alive);
             Console.WriteLine("PASS M5 VPN conflict, consent failure, APK install/update, handshake failure, redaction, path checks, ADB restart, worker exit, reboot, external takeover, crash, offline cleanup");
+            GenymotionChecks(open,adb);
+        }
+        static void GenymotionChecks(Func<Android> open,MockMuMu adb)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            const string uuid="117429ac-6a66-4874-b2ee-220f37ddab77";
+            Func<string,int,string,object> row=(id,port,state)=>new {uuid=id,adb_serial="127.0.0.1:"+port,
+                adb_serial_port=port,state,name="巴西测试机",recipe=new {osimage=new {android_version="15.0.0"}}};
+            Func<object[],Device[]> parse=rows=>Genymotion.Parse(Files.Json(new {exit_code=0,instances=rows}),p=>p==6555 || p==6556);
+            string other=Guid.NewGuid().ToString();
+            var devices=parse(new[]{row(uuid,6555,"on"),row(other,6554,"off")});
+            check(devices.Length==2 && devices[0].state=="waiting" && devices[0].android=="15.0.0" &&
+                devices[0].Genymotion && !devices[0].LocalEmulator && devices[1].state=="offline");
+            check(parse(new[]{row(uuid,1234,"on")}).Single().state=="unverified");
+            check(parse(new[]{row(uuid,6555,"on"),row(other,6555,"on")}).All(item=>item.state=="ambiguous"));
+            check(parse(new[]{row("bad",6555,"on")}).Length==0);
+            try {parse(new[]{row(uuid,6555,"on"),row(uuid,6556,"on")});check(false);}
+            catch(InvalidDataException){}
+            var d=devices[0];
+            adb.instance=d;
+            using(var manager=open())
+            {
+                Action connect=()=>manager.ConnectVpn(d.id,29688);
+                d.state="device";
+                ExpectFailure(connect);
+                d.verifiedGenymotion=true;
+                check(d.LocalEmulator && !d.mumu);
+                connect();
+                check(manager.VerifyVpn(d.id).Contains("HTTPS JP"));
+                adb.instance=parse(new[]{row(uuid,6555,"off")}).Single();
+                var paused=manager.Scan(false).Single();
+                check(paused.port==29688 && paused.state=="offline" && paused.mode=="tun" && !adb.worker.Alive);
+                adb.instance=parse(new[]{row(other,6555,"on")}).Single();
+                adb.instance.state="device";adb.instance.verifiedGenymotion=true;
+                check(manager.Scan(false).Single(x=>x.id==d.id).state=="offline");
+                ExpectFailure(()=>manager.VerifyVpn(d.id));
+                adb.instance=parse(new[]{row(uuid,6556,"on")}).Single();
+                adb.instance.state="device";adb.instance.verifiedGenymotion=true;
+                check(manager.Scan(false).Single().state=="connected" && adb.worker.Alive);
+                manager.Disconnect(d.id);
+                check(manager.Scan(false).Single().state=="available" && manager.Count==0 && adb.active=="");
+            }
+            Console.WriteLine("PASS Genymotion QEMU ownership, ambiguous endpoints, UUID isolation, offline binding, ADB port change and VPN restore");
         }
     }
 }

@@ -42,7 +42,19 @@ namespace ProxyPortManager
 
     internal sealed partial class DesktopApp
     {
-        string selectedDevice;
+        bool genymotionTab;
+        string selectedAndroid,selectedGenymotion;
+        string selectedDevice
+        {
+            get {return genymotionTab?selectedGenymotion:selectedAndroid;}
+            set {if(genymotionTab)selectedGenymotion=value;else selectedAndroid=value;}
+        }
+        void ShowDevices(bool genymotion)
+        {
+            if(busy || quitting || modal)return;
+            genymotionTab=genymotion;
+            Navigate(3);
+        }
         async void DiagnoseConnection(Device device,bool lab)
         {
             string text=lab?"将按需安装 PPM Network Lab，并启动 6 轮自检。临时 VPN 仅覆盖该应用，期间请保持应用在前台并同意 VPN 授权。自检将通过代理执行 HTTPS 查询。继续？":
@@ -68,7 +80,7 @@ namespace ProxyPortManager
                 country("代理通道 · "+device.port,"proxied");country("普通连接 · Android shell","ordinary");
                 panel.Children.Add(Detail((string)result["comparison"]=="different"?"普通连接与代理通道的公网 IP 不同。":
                     (string)result["comparison"]=="same"?"两条通道的公网 IP 相同，不能据此确认整机覆盖。":"未取得两条通道的有效结果。"));
-                if(device.mumu){
+                if(device.LocalEmulator){
                     country("独立应用 · 默认 HTTPS","https");country("独立应用 · 普通 TCP + TLS","socket");
                     panel.Children.Add(Detail("独立应用默认网络    "+((string)result["vpn"]=="yes"?"VPN":(string)result["vpn"]=="no"?"非 VPN":"未确认")));
                 }
@@ -98,7 +110,10 @@ namespace ProxyPortManager
         }
         void AccessPage()
         {
-            Tabs("设备接入","MuMu","浏览器",3,4,"DeviceMobile","Browser");
+            TabHeading("设备接入",
+                TabButton("MuMu","DeviceMobile",page==3 && !genymotionTab,()=>ShowDevices(false)),
+                TabButton("Genymotion","Devices",page==3 && genymotionTab,()=>ShowDevices(true)),
+                TabButton("浏览器","Browser",page==4,()=>Navigate(4)));
             if(page==4){
                 Browsers();
                 var manualPools=state.pools.Where(p=>Ready(p) && p.strategy!="session-round-robin").ToArray();
@@ -115,17 +130,18 @@ namespace ProxyPortManager
                 }
                 body.Children.Add(Card(manual));return;
             }
-            var devices=state.devices;
-            var d=devices.FirstOrDefault(x=>x.id==selectedDevice)??devices.FirstOrDefault(x=>x.port!=0)??devices.FirstOrDefault();
+            var devices=state.devices.Where(x=>x.Genymotion==genymotionTab).ToArray();
+            var d=devices.FirstOrDefault(x=>x.id==selectedDevice)??devices.FirstOrDefault(x=>x.port!=0)??
+                devices.FirstOrDefault(x=>x.state=="available")??devices.FirstOrDefault();
             selectedDevice=d==null?null:d.id;
             var select=new ComboBox{ItemsSource=devices.Length==0?new[]{"选择设备"}:
-                devices.Select(x=>(x.name??"Android")+" · "+x.serial+(x.port==0?"":" · "+x.port)).ToArray(),
+                devices.Select(x=>(x.name??"Android")+" · "+(x.state=="offline"?"离线":x.serial??"未连接")+(x.port==0?"":" · "+x.port)).ToArray(),
                 SelectedIndex=d==null?0:Array.IndexOf(devices,d),IsEnabled=d!=null};
             select.SelectionChanged+=delegate{if(select.SelectedIndex>=0){selectedDevice=devices[select.SelectedIndex].id;Render();}};
             bool connected=d!=null && d.port!=0;
             bool cleaning=connected && d.state=="pending" && d.mode!="tun";
-            bool tun=d!=null && (connected?d.mode=="tun":d.mumu && wholeDevice.Contains(d.id));
-            var mode=new ComboBox{ItemsSource=new[]{"轻量 · 系统代理","整机 · TUN"},SelectedIndex=tun?1:0,IsEnabled=d!=null && d.mumu && !connected};
+            bool tun=d!=null && (connected?d.mode=="tun":d.LocalEmulator && wholeDevice.Contains(d.id));
+            var mode=new ComboBox{ItemsSource=new[]{"轻量 · 系统代理","整机 · TUN"},SelectedIndex=tun?1:0,IsEnabled=d!=null && d.LocalEmulator && !connected};
             mode.SelectionChanged+=delegate{if(mode.SelectedIndex==1)wholeDevice.Add(d.id);else wholeDevice.Remove(d.id);Render();};
             var available=state.pools.Where(p=>connected && !cleaning?p.port==d.port:
                 Ready(p) && p.strategy!="session-round-robin" && (tun?p.protocol=="Mixed":p.protocol!="SOCKS5")).ToArray();
@@ -138,9 +154,15 @@ namespace ProxyPortManager
                 box.DropDownOpened+=delegate{choosingPool=true;};
                 box.DropDownClosed+=delegate{choosingPool=false;};
             }
-            var card=Column(Row(Column(Title("MuMu 模拟器"),Detail("启动 MuMu 后选择设备和代理池。也可以通过 USB 连接已授权调试的 Android 设备。")),
+            var card=Column(Row(Column(Title(genymotionTab?"Genymotion 模拟器":"MuMu 模拟器"),Detail(genymotionTab?
+                "选择本机 Genymotion Desktop 实例和代理池。支持 QEMU 多开。":"启动 MuMu 后选择设备和代理池。也可以通过 USB 连接已授权调试的 Android 设备。")),
                 ActionButton("刷新设备","ArrowClockwise",async()=>await Send(new{action="scan"}))),
                 HeadingRow(Columns("* 16 140 16 *",Field("设备",select),new Border(),Field("代理模式",mode),new Border(),Field("代理池",pools))));
+            if(genymotionTab && d!=null){
+                select.ToolTip=d.name;
+                card.Children.Add(Detail(d.name+(String.IsNullOrEmpty(d.android)?"":"  ·  Android "+d.android)+
+                    (d.verifiedGenymotion?"  ·  ADB "+d.serial:"")));
+            }
             if(cleaning){
                 var queue=Btn(d.nextPort==0?"清理后接入":"更换接入代理池",async()=>{
                     if(pools.SelectedIndex<0 || pools.SelectedIndex>=available.Length)return;
@@ -166,8 +188,8 @@ namespace ProxyPortManager
                 var connect=Btn("一键接入",async()=>{
                     if(d==null || pools.SelectedIndex<0 || pools.SelectedIndex>=available.Length)return;
                     var pool=available[pools.SelectedIndex];
-                    string prompt=tun?"将 MuMu 整机网络接入 "+pool.Address+"？\n按需安装或更新 PPM Network Lab 和 PPM Path Check。请在模拟器里允许 VPN 连接。":
-                        "将 Android 系统 HTTP 代理接入 "+pool.Address+"？";
+                    string prompt=tun?"将 "+d.name+" 整机网络接入 "+pool.Address+"？\n按需安装或更新 PPM Network Lab 和 PPM Path Check。请在模拟器里允许 VPN 连接。":
+                        "将 "+d.name+" 的系统 HTTP 代理接入 "+pool.Address+"？";
                     if(Confirm(prompt+"\n退出时会尝试恢复原设置。"))await Send(new{action="connect",d.id,pool.port,mode=tun?"tun":"light"});
                 },true);
                 connect.IsEnabled=d!=null && d.state=="available" && available.Length>0;
@@ -176,12 +198,13 @@ namespace ProxyPortManager
                 if(available.Length==0)card.Children.Add(HeadingRow(Btn(tun?"请启用 Mixed 代理池":"请启用 HTTP 或 Mixed 代理池",()=>Navigate(1))));
             }
             if(!String.IsNullOrEmpty(state.scanError) || devices.Length==0){
-                var error=Pad(Text(String.IsNullOrEmpty(state.scanError)?"等待模拟器启动或真机连接，设备上线后会自动识别。":state.scanError,13,String.IsNullOrEmpty(state.scanError)?Slate:"#B33438"),18,16);
+                string hint=genymotionTab?"未发现实例，请确认 Genymotion Desktop 已安装，且 gmtool 可列出本机设备。":"等待模拟器启动或真机连接，设备上线后会自动识别。";
+                var error=Pad(Text(String.IsNullOrEmpty(state.scanError)?hint:state.scanError,13,String.IsNullOrEmpty(state.scanError)?Slate:"#B33438"),18,16);
                 ((TextBlock)error.Child).TextWrapping=TextWrapping.Wrap;
                 error.Background=Ink("#E9EBF1");error.CornerRadius=new CornerRadius(9);card.Children.Add(HeadingRow(error));
             }
             var help=Column(Text(tun?"整机模式 · Android VPN":"轻量模式 · HTTP / HTTPS 系统代理",13,"#49556B",true),
-                Detail(tun?"需要 MuMu 授予 VPN 权限，以及已启用的 Mixed 代理池。可在连接后验证 TCP、UDP 和 DNS 路径。":
+                Detail(tun?"需要在模拟器内授予 VPN 权限，并选择已启用的 Mixed 代理池。可在连接后验证 TCP、UDP 和 DNS 路径。":
                     "仅覆盖遵循 Android 系统代理的应用。部分游戏、原生网络库、UDP 和 DNS 可能绕过代理，断线后可能直连。"),
                 Detail(tun?"电脑通道中断时，运行中的 VPN 会阻断联网。关闭 VPN 或重启期间可能直连。验证使用 PPM Path Check 访问外部 HTTPS、STUN 和 DNS 服务。":"出口验证会通过 HTTPS 查询 ipwho.is，仅用于诊断。"));
             var info=Icon("Info",16);info.VerticalAlignment=VerticalAlignment.Top;
@@ -189,7 +212,7 @@ namespace ProxyPortManager
             body.Children.Add(Surface(card,24,24));
             if(connected && !tun && d.state=="connected"){
                 var actions=new List<FrameworkElement>{Btn("检测直连",()=>DiagnoseConnection(d,false))};
-                if(d.mumu)actions.Add(ActionButton("运行 P1 自检","Pulse",()=>DiagnoseConnection(d,true)));
+                if(d.LocalEmulator)actions.Add(ActionButton("运行 P1 自检","Pulse",()=>DiagnoseConnection(d,true)));
                 body.Children.Add(Card(Column(Row(Column(Title("网络诊断"),Detail(d.name+" · 端口 "+d.port)),actions.ToArray()),
                     Detail("检测直连会用普通连接和代理通道分别通过 HTTP 查询 ipwho.is，仅显示地区和对照结果。"))));
             }

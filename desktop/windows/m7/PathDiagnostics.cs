@@ -73,7 +73,7 @@ namespace ProxyPortManager
             var ordinary=ReadExit(device,0);
             var proxied=ReadExit(device,binding.devicePort);
             string https="",socket="",vpn="";
-            if(device.mumu){
+            if(device.LocalEmulator){
                 try{
                     string response=!Installed(device,true)?"":((Adb)adb).ReadDiagnostic(device.serial,"am instrument -w -r "+Check+"/.PathCheck",18000).Replace("\r","");
                     if(Regex.IsMatch(response,@"(?m)^INSTRUMENTATION_CODE: -1\s*$")){
@@ -90,11 +90,11 @@ namespace ProxyPortManager
         object RunLab(Device device,Binding binding,Func<string> probe)
         {
             const int channel=28079;
-            CheckState(device.mumu && VpnIdle(device),"仅支持没有其他 VPN 的本机 MuMu。");
+            CheckState(device.LocalEmulator && VpnIdle(device),"仅支持没有其他 VPN 的本机 MuMu 或 Genymotion。");
             if(!Installed(device,false)){
                 var packages=adb.Shell(device.serial,"pm list packages --user current --show-versioncode org.localprobe")
                     .Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
-                CheckState(packages.All(line=>line.StartsWith("package:")),"无法检查 MuMu 应用列表。");
+                CheckState(packages.All(line=>line.StartsWith("package:")),"无法检查模拟器应用列表。");
                 PrepareApp(device,packages,false);
             }
             CheckState(Target(device,channel)=="","设备诊断端口已占用。");

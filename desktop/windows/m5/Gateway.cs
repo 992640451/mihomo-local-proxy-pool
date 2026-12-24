@@ -69,7 +69,7 @@ namespace ProxyPortManager
             catch
             {
                 Dispose();
-                throw new UserError("整机通道握手失败，请检查 ADB 和 MuMu 中的 VPN。");
+                throw new UserError("整机通道握手失败，请检查 ADB 和模拟器中的 VPN。");
             }
         }
 

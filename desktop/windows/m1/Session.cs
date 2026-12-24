@@ -64,6 +64,9 @@ namespace ProxyPortManager
         public int nextPort;
 #endif
         public bool mumu;
+        public bool Genymotion { get { return id!=null && id.StartsWith("genymotion:",StringComparison.Ordinal); } }
+        public bool verifiedGenymotion;
+        public bool LocalEmulator { get { return mumu || (Genymotion && verifiedGenymotion); } }
         public string mode,check,detail,boot;
 #endif
         public string id, name, serial, android, state, proxy;

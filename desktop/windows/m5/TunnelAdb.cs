@@ -50,7 +50,9 @@ namespace ProxyPortManager
         {
             if(readOnly) throw new InvalidOperationException();
             var bytes=File.ReadAllBytes(file);
-            string command="exec:cmd package install "+(replace?"-r ":"")+"-S "+bytes.Length+" -";
+            // -S with no path streams stdin. Android 15 can reject a trailing
+            // standalone '-' as an unknown option before reading the APK.
+            string command="exec:cmd package install "+(replace?"-r ":"")+"-S "+bytes.Length;
             if(!Regex.IsMatch(Run(serial,command,45000,bytes),@"(?m)^Success\b"))
                 throw new UserError("配套应用安装失败，请检查授权、空间或签名。已有应用不会被卸载。");
         }

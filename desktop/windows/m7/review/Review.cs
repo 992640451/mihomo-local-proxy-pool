@@ -82,6 +82,19 @@ namespace ProxyPortManager
             page=3;advanced=false;Draw("connected");
             state.devices[0].mode="tun";Draw("vpn");
             state.devices[0].mode="light";state.devices[0].state="pending";state.devices[0].nextPort=29601;Draw("pending");
+            var geny=new Device{id="genymotion:test",serial="127.0.0.1:6555",name="Roleta-BR-Galaxy-A14-API35",
+                android="15",verifiedGenymotion=true,state="available"};
+            state.devices=new[]{state.devices[0],geny,new Device{id="genymotion:offline",name="Pixel 6",state="offline"}};
+            genymotionTab=true;
+            Draw("genymotion");
+            if(selectedDevice!=geny.id || Controls(body).OfType<ComboBox>().First().Items.Count!=2)
+                throw new InvalidDataException("Genymotion filter");
+            wholeDevice.Add(geny.id);
+            Draw("genymotion-tun");
+            geny.mode="tun";geny.port=29603;geny.state="connected";geny.check="HTTPS BR · TCP BR";
+            Draw("genymotion-connected");
+            genymotionTab=false;
+            if(selectedDevice!="sample")throw new InvalidDataException("Independent Android selections");
             page=0;advanced=false;
             MainWindow.Width=1385;MainWindow.UpdateLayout();
             EventManager.RegisterClassHandler(typeof(Window),Window.LoadedEvent,new RoutedEventHandler((sender,args)=>{

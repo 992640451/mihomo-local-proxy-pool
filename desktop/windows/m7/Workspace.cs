@@ -223,13 +223,18 @@ namespace ProxyPortManager
         }
         void Tabs(string title,string a,string b,int first,int second,string iconA,string iconB)
         {
-            Func<int,string,string,Button> tab=(index,label,icon)=>{
-                var caption=Pad(Text(label,14,index==page?Orange:"#49556B",index==page),7,0);
-                var button=Flat(icon==null?(UIElement)caption:Horizontal(Icon(icon,17,index==page),caption),()=>Navigate(index));
-                button.Height=38;button.Padding=new Thickness(17,0,10,0);
-                if(page==index)button.Background=Ink("#FFF1E5");return button;
-            };
-            var tabs=Surface(Horizontal(tab(first,a,iconA),tab(second,b,iconB)),4,4);
+            TabHeading(title,TabButton(a,iconA,page==first,()=>Navigate(first)),TabButton(b,iconB,page==second,()=>Navigate(second)));
+        }
+        static Button TabButton(string label,string icon,bool active,Action click)
+        {
+            var caption=Pad(Text(label,14,active?Orange:"#49556B",active),7,0);
+            var button=Flat(icon==null?(UIElement)caption:Horizontal(Icon(icon,17,active),caption),click);
+            button.Height=38;button.Padding=new Thickness(17,0,10,0);
+            if(active)button.Background=Ink("#FFF1E5");return button;
+        }
+        void TabHeading(string title,params Button[] buttons)
+        {
+            var tabs=Surface(Horizontal(buttons),4,4);
             tabs.Margin=new Thickness(24,0,0,0);tabs.CornerRadius=new CornerRadius(12);
             if(title=="")tabs.Margin=new Thickness(0);
             var heading=title==""?Horizontal(tabs):Horizontal(Text(title,26,Navy,true),tabs);heading.Margin=new Thickness(0,0,0,20);body.Children.Add(heading);

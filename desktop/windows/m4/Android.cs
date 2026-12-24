@@ -24,6 +24,9 @@ namespace ProxyPortManager
     internal sealed partial class Adb : IAdb
     {
         readonly bool readOnly;
+#if M5
+        internal string GenymotionError {get;private set;}
+#endif
         WorkerJob own;
         int port;
         internal Adb(bool readOnly) { this.readOnly=readOnly; }
@@ -114,11 +117,31 @@ namespace ProxyPortManager
         public Device[] Discover()
         {
             var file=Candidates().FirstOrDefault(File.Exists);
+#if M5
+            var directory=Genymotion.DirectoryPath();
+            GenymotionError="";
+            Device[] instances;
+            try { instances=Genymotion.List(directory); }
+            catch
+            {
+                // Keep USB and MuMu available even if GMTool fails.
+                instances=new Device[0];
+                GenymotionError="读取 Genymotion 实例失败，请检查 gmtool admin list 后刷新。";
+            }
+            if(file==null && directory!=null)
+            {
+                string bundled=Path.Combine(directory,@"tools\adb.exe");
+                if(File.Exists(bundled))file=bundled;
+            }
+#endif
             if(own!=null && !EntryTable.Owns(own.ProcessId,29782)) Dispose();
             if(own==null && Session.Listening(5037)) port=5037;
             else if(own==null)
             {
-                if(file==null || readOnly) throw new UserError("未找到可用 ADB，请先启动 MuMu 或安装 Android SDK。");
+#if M5
+                if(instances.Length>0 && (file==null || readOnly))return instances;
+#endif
+                if(file==null || readOnly) throw new UserError("未找到可用 ADB，请先启动模拟器或安装 Android SDK。");
                 if(Session.Listening(29782)) throw new UserError("独立 ADB 端口 29782 已占用。");
                 own=new WorkerJob(file,"-P 29782 server nodaemon");
                 port=29782;
@@ -129,13 +152,36 @@ namespace ProxyPortManager
             try { names=Instances(file); } catch {}
             var list=new List<Device>();
             var boots=new HashSet<string>();
-            foreach(string row in Run(null,"host:devices-l").Split('\n'))
+            string rows=Run(null,"host:devices-l");
+#if M5
+            var endpoints=instances.Where(d=>d.state=="waiting").ToDictionary(d=>d.serial);
+            if(!readOnly)
+            {
+                var known=new HashSet<string>(rows.Split('\n').Select(row=>Regex.Match(row,@"^\S+").Value));
+                var missing=endpoints.Keys.Where(s=>!known.Contains(s)).ToArray();
+                foreach(var serial in missing)
+                    try { Run(null,"host:connect:"+serial); } catch(IOException) {}
+                if(missing.Length!=0)rows=Run(null,"host:devices-l");
+            }
+            list.AddRange(instances);
+#endif
+            foreach(string row in rows.Split('\n'))
             {
                 var match=Regex.Match(row,@"^(\S+)\s+(device|offline|unauthorized)\b");
                 if(!match.Success) continue;
                 string serial=match.Groups[1].Value;
                 string name=names.ContainsKey(serial)?names[serial]:Regex.Match(row,@"model:(\S+)").Groups[1].Value.Replace('_',' ');
                 var d=new Device {id="unavailable:"+serial,name=String.IsNullOrEmpty(name)?serial:name,serial=serial,state=match.Groups[2].Value};
+#if M5
+                Device instance;
+                if(endpoints.TryGetValue(serial,out instance))
+                {
+                    d=instance;
+                    d.state=match.Groups[2].Value;
+                    d.verifiedGenymotion=true;
+                }
+                else if(instances.Any(item=>item.serial==serial && item.state!="offline"))continue;
+#endif
                 if(d.state=="device")
                     try
                     {
@@ -144,18 +190,30 @@ namespace ProxyPortManager
                         if(lines.Length<3 || !Regex.IsMatch(lines[0],"^[a-fA-F0-9]{8,32}$") || lines[1].Length<20) d.state="ambiguous";
                         else
                         {
-                            if(!boots.Add(lines[1])) continue;
-                            d.id=SecretBox.Hex("android:"+lines[0]).Substring(0,24);
 #if M5
                             d.boot=lines[1];
-                            d.mumu=LocalMuMu(serial);
+                            if(!d.Genymotion)
 #endif
+                            {
+                                if(!boots.Add(lines[1])) continue;
+                                d.id=SecretBox.Hex("android:"+lines[0]).Substring(0,24);
+#if M5
+                                d.mumu=LocalMuMu(serial);
+#endif
+                            }
                             d.android=lines[2];
                         }
                     }
                     catch { d.state="offline"; }
+#if M5
+                if(d.Genymotion)continue;
+#endif
                 list.Add(d);
             }
+#if M5
+            var genyBoots=new HashSet<string>(instances.Where(d=>d.boot!=null).Select(d=>d.boot));
+            list.RemoveAll(d=>!d.Genymotion && genyBoots.Contains(d.boot));
+#endif
             foreach(var group in list.GroupBy(d=>d.id).Where(g=>g.Count()>1))
                 foreach(var d in group) { d.state="ambiguous"; d.id="ambiguous:"+d.serial; }
             return list.ToArray();
@@ -238,7 +296,10 @@ namespace ProxyPortManager
             }
             var list=new List<Device>();
             try { list.AddRange(adb.Discover()); }
-            catch(Exception e) { Error=e is UserError?e.Message:"无法读取设备，请检查 MuMu 和 USB 调试授权。"; }
+            catch(Exception e) { Error=e is UserError?e.Message:"无法读取设备，请检查模拟器和 USB 调试授权。"; }
+#if M5
+            if(Error=="" && adb is Adb)Error=((Adb)adb).GenymotionError;
+#endif
             foreach(var d in list.Where(d=>d.state=="device"))
             {
                 try
@@ -259,7 +320,7 @@ namespace ProxyPortManager
                     if(!journal.TryGetValue(d.id,out b))
                     {
 #if M5
-                        if(d.mumu && !VpnIdle(d)) d.state="vpnBusy";
+                        if(d.LocalEmulator && !VpnIdle(d)) d.state="vpnBusy";
 #endif
                         continue;
                     }
@@ -278,13 +339,20 @@ namespace ProxyPortManager
             foreach(var id in gateways.Keys.ToArray())
                 if(!list.Any(d=>d.id==id && d.state=="connected")) DropGateway(id);
 #endif
-            foreach(var b in journal.Values.Where(b=>list.All(d=>d.id!=b.deviceId)))
+            foreach(var b in journal.Values)
             {
-                var missing=new Device{id=b.deviceId,name=b.name,state=b.enabled?"offline":"pending",port=b.port};
+                var missing=list.FirstOrDefault(d=>d.id==b.deviceId);
+                if(missing!=null && missing.port!=0)continue;
+                if(missing==null)
+                {
+                    missing=new Device{id=b.deviceId,name=b.name,state="offline"};
+                    list.Add(missing);
+                }
+                missing.port=b.port;
+                if(!b.enabled)missing.state="pending";
 #if M5
                 if(b.Whole) missing.mode="tun";
 #endif
-                list.Add(missing);
             }
             return list.ToArray();
         }
@@ -295,7 +363,7 @@ namespace ProxyPortManager
             if(d==null || !Session.Listening(port)) throw new UserError("未找到已授权的唯一设备或可用端口。");
             string old=Current(d);
 #if M5
-            if(d.mumu && !VpnIdle(d)) throw new UserError("MuMu 已有 VPN 或无法确认状态，请先检查原连接。");
+            if(d.LocalEmulator && !VpnIdle(d)) throw new UserError("模拟器已有 VPN 或无法确认状态，请先检查原连接。");
 #endif
             if(!Clear(old)) throw new UserError("设备已使用外部代理，请先在原应用断开。");
             int number=Enumerable.Range(27900,100).First(p=>Target(d,p)=="");
