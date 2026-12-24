@@ -249,6 +249,9 @@ namespace ProxyPortManager
             foreach(var device in view.devices){
                 Pool next;
                 device.nextPort=reconnects.TryGetValue(device.id,out next)?next.port:0;
+                string report;
+                if(device.state!="connected")deviceReports.Remove(device.id);
+                else if(deviceReports.TryGetValue(device.id,out report))device.check=report;
             }
             ReadActiveRoutes(view.pools);
             view.tokens=Tokens(true);
@@ -321,30 +324,41 @@ namespace ProxyPortManager
                     {
                         Require(p.protocol=="Mixed","整机模式需要 Mixed 代理池。");
                         try { view.message=devices.ConnectVpn(id,port); } finally { view.devices=devices.Scan(false); }
+#if M7
+                        if((bool?)input["verifyExit"]==true)VerifyDevice(id,port,true,true);
+#endif
                         return;
                     }
 #endif
                     try { devices.Connect(id,port); } finally { view.devices=devices.Scan(false); }
+#if M7
+                    if((bool?)input["verifyExit"]==true)VerifyDevice(id,port,false,true);
+#endif
                     return;
 #if M5
 #if M7
                 case "verifyLight":
                     view.devices=devices.Scan(false);
-                    Require(view.devices.Any(d=>d.id==id && d.state=="connected" && d.mode!="tun" && d.port==port),"设备代理或映射已变化，请重新连接。");
-                    Probe(port);
-                    view.message="已核对设备映射。本机代理出口 "+view.message;
+                    VerifyDevice(id,port,false,false);
                     return;
 #endif
                 case "verifyVpn":
+#if M7
+                    VerifyDevice(id,port,true,false);
+#else
                     try { view.message=devices.VerifyVpn(id); } finally {view.devices=devices.Scan(false);}
+#endif
                     return;
 #endif
                 case "disconnect":
 #if M7
                     reconnects.Remove(id);
+                    deviceReports.Remove(id);
 #endif
                     devices.Disconnect(id);
-                    view.devices=devices.Scan(false); return;
+                    view.devices=devices.Scan(false);
+                    view.message=view.devices.Any(d=>d.id==id && d.port!=0)?"已停止自动接入，设备上线后继续清理。":"已断开。已检查原设置和 ADB 通道。";
+                    return;
                 case "import": case "refreshSubscription": case "renameSubscription":
                 case "enableSubscription": case "removeSubscription":
                     Subscription(input); view.message="订阅已更新"; return;

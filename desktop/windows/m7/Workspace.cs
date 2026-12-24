@@ -177,6 +177,7 @@ namespace ProxyPortManager
         }
         void RenderWorkspace()
         {
+            timer.Interval=TimeSpan.FromSeconds(page==3?5:10);
             choosingPool=false;
             poolOrder=state.poolOrder;
             UpdatePalette();

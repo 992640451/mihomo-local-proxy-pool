@@ -58,22 +58,39 @@ namespace ProxyPortManager
         }
         void CheckLight(Device device,Binding binding)
         {
-            CheckState(Current(device)==binding.Managed && Target(device,binding.devicePort)=="tcp:"+binding.port,
+            CheckState(Current(device)==(binding.phase=="diagnostic"?binding.previousProxy:binding.Managed) && Target(device,binding.devicePort)=="tcp:"+binding.port,
                 "设备代理或 ADB 映射已变化，请检查当前接入的代理池。");
         }
         internal object DiagnosePaths(string id,int port,bool lab,Func<string> probe)
         {
             Binding binding;
-            if(readOnly || !(adb is Adb) || !journal.TryGetValue(id,out binding) || binding.Whole || !binding.enabled ||
-                binding.port!=port || binding.phase!="connected")throw new UserError("请先使用桌面版轻量模式接入。");
+            CheckState(!readOnly && adb is Adb,"当前无法执行设备诊断。");
             var device=adb.Discover().SingleOrDefault(d=>d.id==id && d.state=="device");
             CheckState(device!=null,"设备离线或未授权。");
+            if(journal.TryGetValue(id,out binding)){
+                CheckState(!binding.Whole && binding.enabled && binding.port==port && binding.phase=="connected","请检查当前轻量连接。");
+                return ComparePaths(device,binding,lab,probe);
+            }
+            string previous=Current(device);
+            CheckState(Clear(previous) && (!device.CanTunnel || VpnIdle(device)),"设备已有代理或 VPN，请检查连接。");
+            int number=Enumerable.Range(27900,100).FirstOrDefault(n=>Target(device,n)=="");
+            CheckState(number!=0,"没有空闲的设备诊断端口。");
+            binding=new Binding{phase="diagnostic",devicePort=number,port=port,previousProxy=previous};
+            adb.Reverse(device.serial,"forward:norebind:tcp:"+number+";tcp:"+port);
+            try{return ComparePaths(device,binding,lab,probe);}
+            finally{
+                if(Target(device,number)=="tcp:"+port)adb.Reverse(device.serial,"killforward:tcp:"+number);
+                CheckState(Target(device,number)!="tcp:"+port,"未能清理临时 ADB 映射，请检查端口 "+number+"。");
+            }
+        }
+        object ComparePaths(Device device,Binding binding,bool lab,Func<string> probe)
+        {
             CheckLight(device,binding);
             if(lab)return RunLab(device,binding,probe);
             var ordinary=ReadExit(device,0);
             var proxied=ReadExit(device,binding.devicePort);
             string https="",socket="",vpn="";
-            if(device.LocalEmulator){
+            if(device.CanTunnel){
                 try{
                     string response=!Installed(device,true)?"":((Adb)adb).ReadDiagnostic(device.serial,"am instrument -w -r "+Check+"/.PathCheck",18000).Replace("\r","");
                     if(Regex.IsMatch(response,@"(?m)^INSTRUMENTATION_CODE: -1\s*$")){
@@ -90,7 +107,7 @@ namespace ProxyPortManager
         object RunLab(Device device,Binding binding,Func<string> probe)
         {
             const int channel=28079;
-            CheckState(device.LocalEmulator && VpnIdle(device),"仅支持没有其他 VPN 的本机 MuMu 或 Genymotion。");
+            CheckState(device.CanTunnel && VpnIdle(device),"自检需要没有其他 VPN 的本机模拟器（Android 10 或更高版本）。");
             if(!Installed(device,false)){
                 var packages=adb.Shell(device.serial,"pm list packages --user current --show-versioncode org.localprobe")
                     .Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);

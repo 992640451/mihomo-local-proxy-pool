@@ -24,8 +24,9 @@ namespace ProxyPortManager
         public Device[] Discover()
         {
             if(offline)return new Device[0];
-            return new[]{instance==null?new Device{id="qa",mumu=true,serial=Serial,state="device",boot=boot}:
-                new Device{id=instance.id,serial=instance.serial,state=instance.state,boot=boot,verifiedGenymotion=instance.verifiedGenymotion}};
+            return new[]{instance==null?new Device{id="qa",mumu=true,android="12",serial=Serial,state="device",boot=boot}:
+                new Device{id=instance.id,serial=instance.serial,state=instance.state,boot=boot,verifiedGenymotion=instance.verifiedGenymotion,
+                    android=instance.android,blueInstance=instance.blueInstance,verifiedBlueStacks=instance.verifiedBlueStacks}};
         }
         public string Shell(string serial,string command)
         {
@@ -163,6 +164,40 @@ namespace ProxyPortManager
             check(adb.active=="" && adb.forwards.Count==1 && !adb.worker.Alive);
             Console.WriteLine("PASS M5 VPN conflict, consent failure, APK install/update, handshake failure, redaction, path checks, ADB restart, worker exit, reboot, external takeover, crash, offline cleanup");
             GenymotionChecks(open,adb);
+            BlueStacksChecks(open,adb);
+        }
+        static void BlueStacksChecks(Func<Android> open,MockMuMu adb)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            var lines=new[]{"bst.enable_adb_access=\"1\"","bst.instance.Pie64.display_name=\"巴西测试机\"",
+                "bst.instance.Pie64.android_id=\"1234567890abcdef\"","bst.instance.Pie64.adb_port=\"5557\"",
+                "bst.instance.Pie64.status.adb_port=\"5555\"","bst.instance.Tiramisu64.android_id=\"abcdef1234567890\"",
+                "bst.instance.Tiramisu64.adb_port=\"5565\""};
+            var list=BlueStacks.Parse(lines,p=>p==5555);
+            var pie=list.Single(d=>d.blueInstance=="Pie64");
+            check(list.Length==2 && pie.name=="巴西测试机" && pie.serial=="127.0.0.1:5555" && pie.state=="waiting" &&
+                pie.Platform=="BlueStacks" && !pie.LocalEmulator && pie.id==SecretBox.Hex("android:1234567890abcdef").Substring(0,24));
+            check(list.Single(d=>d!=pie).state=="offline");
+            check(BlueStacks.Parse(lines.Skip(1),p=>true).All(d=>d.state=="adbDisabled"));
+            check(BlueStacks.Parse(lines.Select(s=>s.Replace("5565","5555")),p=>true).All(d=>d.state=="ambiguous"));
+            check(BlueStacks.Parse(lines.Select(s=>s.Replace("abcdef1234567890","1234567890abcdef")),p=>true).All(d=>d.state=="ambiguous"));
+            using(var manager=open()){
+                adb.instance=pie;pie.state="device";pie.android="13";
+                Action connect=()=>manager.ConnectVpn(pie.id,29688);
+                ExpectFailure(connect);
+                pie.verifiedBlueStacks=true;pie.android="9";
+                check(!pie.CanTunnel && manager.Scan(false).Single().state=="available");
+                ExpectFailure(connect);
+                var modern=list.Single(d=>d!=pie);
+                modern.state="device";modern.android="13";modern.verifiedBlueStacks=true;adb.instance=modern;
+                manager.ConnectVpn(modern.id,29688);
+                check(manager.VerifyVpn(modern.id).Contains("HTTPS JP"));
+                modern.serial="127.0.0.1:5575";
+                check(manager.Scan(false).Single().state=="connected");
+                manager.Disconnect(modern.id);
+                check(manager.Scan(false).Single().state=="available" && manager.Count==0);
+            }
+            Console.WriteLine("PASS BlueStacks profiles, legacy ID, ownership, duplicates, Android 9 light-only and simulated Android 13 VPN restore");
         }
         static void GenymotionChecks(Func<Android> open,MockMuMu adb)
         {

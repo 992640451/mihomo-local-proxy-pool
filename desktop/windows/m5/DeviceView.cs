@@ -35,9 +35,9 @@ namespace ProxyPortManager
                 content.Children.Add(HeadingRow(Btn("创建或启用代理池  →",()=>Navigate(1))));
                 return;
             }
-            bool tun=d.LocalEmulator && wholeDevice.Contains(d.id);
-            var mode=new ComboBox {ItemsSource=d.LocalEmulator?new[]{"轻量代理","整机 VPN"}:new[]{"轻量代理"},
-                SelectedIndex=tun?1:0,MinWidth=124,IsEnabled=d.LocalEmulator};
+            bool tun=d.CanTunnel && wholeDevice.Contains(d.id);
+            var mode=new ComboBox {ItemsSource=d.CanTunnel?new[]{"轻量代理","整机 VPN"}:new[]{"轻量代理"},
+                SelectedIndex=tun?1:0,MinWidth=124,IsEnabled=d.CanTunnel};
             var pools=new ComboBox {MinWidth=170};
             var help=Detail("");
             var start=Btn("一键接入",async ()=>{

@@ -197,12 +197,17 @@ namespace ProxyPortManager
             }
 #endif
 #if M7
+            if(scanningDevices)return;
             bool refresh=MainWindow.IsVisible && RefreshDue();
 #endif
             if (resumeDue || state.bindings > 0 || (page == 3 && MainWindow.IsVisible))
             {
                 string action = resumeDue ? "resume" : "scan";
                 resumeDue = false;
+#if M7
+                if(action=="scan" && page==3 && MainWindow.IsVisible)await RefreshDevices();
+                else
+#endif
                 await Send(new { action }, true);
             }
 #if M2

@@ -22,8 +22,17 @@ async function step(op){
 try{
   await step()
   const s=await step({action:'scan'})
-  console.log('Read-only devices',s.devices.map(d=>({mumu:d.mumu,state:d.state,android:d.android})))
+  console.log('Read-only devices',s.devices.map(d=>({platform:d.Platform,state:d.state,android:d.android,tun:d.CanTunnel})))
   assert.equal(s.bindings,0)
+  if(process.argv.includes('--expect-bluestacks')) {
+    const active=s.devices.filter(d=>d.verifiedBlueStacks)
+    assert.ok(active.length>0,'No verified BlueStacks instance')
+    for(const d of active) {
+      assert.equal(d.Platform,'BlueStacks')
+      assert.equal(d.CanTunnel,parseInt(d.android,10)>=10)
+      assert.equal(s.devices.filter(x=>x.boot===d.boot).length,1,'Duplicate ADB transport')
+    }
+  }
   if(process.argv.includes('--expect-busy')) assert(s.devices.some(d=>d.mumu && d.state==='vpnBusy'))
   await step('capture 3')
   const d=await step({action:'diagnose'})

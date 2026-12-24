@@ -118,8 +118,8 @@ namespace ProxyPortManager
         {
             CheckState(!readOnly && !journal.ContainsKey(id) && port>=29600 && port<=29699 && PoolReady(port),
                 "请先断开已有连接，并选择可用的 Mixed 代理池。");
-            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.LocalEmulator);
-            CheckState(d!=null,"整机接入需要已授权、可确认归属的本机 MuMu 或 Genymotion 实例。");
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.CanTunnel);
+            CheckState(d!=null,"整机接入需要已授权且可确认归属的本机模拟器（Android 10 或更高版本）。");
             CheckState(Clear(Current(d)) && VpnIdle(d),"设备已有代理、VPN 或状态未知，请先在原应用中断开。");
             CompanionFiles.Verify(root,"ppm-tun.exe");
             var packages=adb.Shell(d.serial,"pm list packages --user current --show-versioncode org.localprobe")
@@ -172,7 +172,7 @@ namespace ProxyPortManager
             d.port=b.port;
             d.mode="tun";
             d.state=b.enabled?"reconnecting":"pending";
-            if(readOnly || !d.LocalEmulator) return;
+            if(readOnly || !d.CanTunnel) return;
             try
             {
                 if(!b.enabled)
@@ -223,7 +223,7 @@ namespace ProxyPortManager
             IGateway gateway;
             if(readOnly || !journal.TryGetValue(id,out b) || !b.Whole || !b.enabled)
                 throw new UserError("请先连接整机 VPN。");
-            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.LocalEmulator);
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.CanTunnel);
             string key=Key(b);
             reports.Remove(id);
             if(d==null || !Installed(d,true) || !gateways.TryGetValue(id,out gateway) || !gateway.Alive ||

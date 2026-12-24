@@ -66,7 +66,7 @@ namespace ProxyPortManager
             }
         }
 
-        static readonly string[] ManualItems={"MuMu 接入和断开恢复","Roxy 浏览器与会话轮换","自由猫入口与订阅刷新","自动化客户端与新令牌","退出后无额外常驻进程"};
+        static readonly string[] ManualItems={"模拟器接入和断开恢复","Roxy 浏览器与会话轮换","自由猫入口与订阅刷新","自动化客户端与新令牌","退出后无额外常驻进程"};
         long acceptanceSince;
         object MigrationStatus(JObject input)
         {

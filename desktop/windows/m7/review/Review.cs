@@ -78,23 +78,43 @@ namespace ProxyPortManager
                 }
             }
             page=1;poolRegion="JP";filtering=true;Draw("filtered");poolRegion="";
-            state.devices=new[]{new Device{id="sample",serial="127.0.0.1:16384",name="MuMu 12",mumu=true,port=29600,state="connected"}};
+            state.devices=new[]{new Device{id="sample",serial="127.0.0.1:16384",name="MuMu 12",android="12",boot="m",mumu=true,port=29600,state="connected"}};
             page=3;advanced=false;Draw("connected");
             state.devices[0].mode="tun";Draw("vpn");
             state.devices[0].mode="light";state.devices[0].state="pending";state.devices[0].nextPort=29601;Draw("pending");
             var geny=new Device{id="genymotion:test",serial="127.0.0.1:6555",name="Roleta-BR-Galaxy-A14-API35",
-                android="15",verifiedGenymotion=true,state="available"};
-            state.devices=new[]{state.devices[0],geny,new Device{id="genymotion:offline",name="Pixel 6",state="offline"}};
-            genymotionTab=true;
+                android="15",boot="g",verifiedGenymotion=true,state="available"};
+            var pie=new Device{id="pie",serial="127.0.0.1:5555",name="BlueStacks App Player",blueInstance="Pie64",
+                verifiedBlueStacks=true,android="9",boot="b",state="available"};
+            state.devices=new[]{state.devices[0],geny,new Device{id="genymotion:offline",name="Pixel 6",state="offline"},pie,
+                new Device{id="mobile",name="USB 调试设备",serial="usb",android="14",boot="u",state="available"}};
+            selectedDevice=geny.id;
             Draw("genymotion");
-            if(selectedDevice!=geny.id || Controls(body).OfType<ComboBox>().First().Items.Count!=2)
-                throw new InvalidDataException("Genymotion filter");
+            var picker=Controls(body).OfType<ComboBox>().First();
+            var options=picker.Items.Cast<DeviceChoice>().ToArray();
+            if(selectedDevice!=geny.id || options.Length!=5 || options.Select(x=>x.Brand).Distinct().Count()!=4 ||
+                options.Last().Status!="离线")throw new InvalidDataException("Unified device picker");
             wholeDevice.Add(geny.id);
             Draw("genymotion-tun");
             geny.mode="tun";geny.port=29603;geny.state="connected";geny.check="HTTPS BR · TCP BR";
             Draw("genymotion-connected");
-            genymotionTab=false;
-            if(selectedDevice!="sample")throw new InvalidDataException("Independent Android selections");
+            picker=Controls(body).OfType<ComboBox>().First();
+            if(selectedDevice!=geny.id || ((DeviceChoice)picker.Items[0]).Brand!="Genymotion")throw new InvalidDataException("Device order");
+            picker.SelectedIndex=picker.Items.Cast<DeviceChoice>().ToList().FindIndex(x=>x.Brand=="BlueStacks");
+            Draw("bluestacks");
+            var selectors=Controls(body).OfType<ComboBox>().ToArray();
+            if(selectedDevice!=pie.id || selectors[1].IsEnabled || !selectors[2].IsEnabled)throw new InvalidDataException("Pie64 light only");
+            selectors[2].SelectedIndex=3;
+            state.devices=state.devices.Reverse().ToArray();
+            Draw("unified");
+            if(selectedDevice!=pie.id || Controls(body).OfType<ComboBox>().ElementAt(2).SelectedIndex!=3)throw new InvalidDataException("Refresh selection");
+            state.pools[3].stale=true;Draw("unified-unavailable");
+            if(Controls(body).OfType<Button>().Single(b=>b.Content as string=="一键接入").IsEnabled)
+                throw new InvalidDataException("Unexpected pool fallback");
+            state.pools[3].stale=false;
+            pie.state="connected";pie.port=29603;
+            MainWindow.Width=1385;Draw("unified-connected");
+            state.theme="dark";Draw("unified-dark");state.theme="light";
             page=0;advanced=false;
             MainWindow.Width=1385;MainWindow.UpdateLayout();
             EventManager.RegisterClassHandler(typeof(Window),Window.LoadedEvent,new RoutedEventHandler((sender,args)=>{

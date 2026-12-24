@@ -90,6 +90,24 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ListBox"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Panel}"/><Setter Property="Padding" Value="5"/></Style>
+  <DataTemplate x:Key="DeviceTemplate">
+   <Grid Margin="0,3" ToolTip="{Binding Description}">
+    <Grid.ColumnDefinitions>
+     <ColumnDefinition Width="96"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+    <Border Background="{Binding Tint}" CornerRadius="6" Padding="4,5" VerticalAlignment="Center">
+     <TextBlock Text="{Binding Brand}" Foreground="{Binding Accent}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+    </Border>
+    <StackPanel Grid.Column="1" Margin="12,0">
+     <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Text="{Binding Details}" Foreground="{DynamicResource Sub}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+     <Ellipse Width="7" Height="7" Margin="0,0,6,0" Fill="{Binding StatusInk}"/>
+     <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusInk}"/>
+    </StackPanel>
+   </Grid>
+  </DataTemplate>
   <DataTemplate x:Key="LabelTemplate">
    <DockPanel>
     <Border x:Name="FlagIcon" Width="19" Height="19" Margin="0,0,7,0" CornerRadius="10" BorderBrush="#24192235" BorderThickness="1">

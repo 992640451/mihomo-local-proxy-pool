@@ -314,8 +314,9 @@ namespace ProxyPortManager
 #if M5
                 case "vpnBusy": return "已有 VPN 或无法确认状态。请先在原应用断开，再刷新设备。";
                 case "waiting": return "模拟器已启动，正在等待 ADB 连接。";
-                case "unverified": return "无法确认本机 Genymotion QEMU 端口归属，已暂停接入。";
-                case "offline": if(d.Genymotion)return "实例离线，请在 Genymotion 启动后刷新。";goto default;
+                case "adbDisabled": return "请在 BlueStacks「设置 → 高级」开启本机 Android 调试桥，然后刷新设备。";
+                case "unverified": return "无法确认本机 "+d.Platform+" 端口归属，已暂停接入。";
+                case "offline": if(d.Genymotion || d.blueInstance!=null)return "实例离线，请在 "+d.Platform+" 启动后刷新。";goto default;
                 case "reconnecting": return "整机通道中断，正在等待重连。";
 #endif
                 case "external": return "正在使用外部代理 " + d.proxy + "，请先在原应用断开。";

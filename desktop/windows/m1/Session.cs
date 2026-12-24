@@ -66,7 +66,16 @@ namespace ProxyPortManager
         public bool mumu;
         public bool Genymotion { get { return id!=null && id.StartsWith("genymotion:",StringComparison.Ordinal); } }
         public bool verifiedGenymotion;
-        public bool LocalEmulator { get { return mumu || (Genymotion && verifiedGenymotion); } }
+        public string blueInstance;
+        public bool verifiedBlueStacks;
+        public string Platform { get { return Genymotion?"Genymotion":blueInstance!=null?"BlueStacks":mumu?"MuMu":"Android"; } }
+        public bool LocalEmulator { get { return mumu || (Genymotion && verifiedGenymotion) || (blueInstance!=null && verifiedBlueStacks); } }
+        public bool CanTunnel {
+            get {
+                int major;
+                return LocalEmulator && Int32.TryParse((android??"").Split('.')[0],out major) && major>=10;
+            }
+        }
         public string mode,check,detail,boot;
 #endif
         public string id, name, serial, android, state, proxy;
