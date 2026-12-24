@@ -11,7 +11,7 @@ async function fixture(t, { previous = 'null', strategy = 'select', protocol = '
   const directory = await mkdtemp(path.join(os.tmpdir(), 'ppm-devices-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const store = new DeviceStore(path.join(directory, 'devices.json')); await store.initialize()
-  const device = { id: 'a'.repeat(24), name: 'MuMu', serial: 'emulator-5554', state: 'device', stable: true }
+  const device = { id: 'a'.repeat(24), name: 'MuMu', canTunnel: false, serial: 'emulator-5554', state: 'device', stable: true }
   let online = true, proxy = previous, target = null, failSetting = false
   const calls = []
   const adb = {
@@ -38,6 +38,7 @@ test('TUN pauses and restores HTTP without changing reverse mappings or exposing
   const f = await fixture(t, { previous: '127.0.0.1:17903' })
   const { service, device, adb, store, calls } = f
   device.serial = '127.0.0.1:16384'
+  f.device.canTunnel = true
   f.setTarget('tcp:17903')
   const events = []
   adb.tunnel = async (serial, port, key, action) => {
@@ -84,6 +85,7 @@ test('TUN rejects unsupported modes, ports and devices, and cleans up a failed s
   const http = await fixture(t, { protocol: 'HTTP' })
   await assert.rejects(http.service.connect(http.device.id, 17900, 'tun'), { code: 'TUN_POOL_UNSUPPORTED' })
   device.serial = '127.0.0.1:16384'
+  f.device.canTunnel = true
   const actions = []
   adb.tunnel = async (_, port, key, action) => {
     actions.push(action)
@@ -101,6 +103,7 @@ test('TUN rejects unsupported modes, ports and devices, and cleans up a failed s
 test('failed TUN app preparation leaves saved settings and device network untouched', async t => {
   const f = await fixture(t, { previous: '127.0.0.1:8080' })
   f.device.serial = '127.0.0.1:16384'
+  f.device.canTunnel = true
   f.adb.tunnel = async (_, port, key, action) => {
     assert.equal(action,'prepare')
     throw deviceError('missing APK','TUN_APK_FILE_MISSING')
@@ -133,7 +136,7 @@ test('ADB parsing separates ready, unauthorized and offline devices; reverse par
 })
 
 test('two ADB aliases for the same boot are merged without exposing Android ID', async () => {
-  const adb = new AdbClient()
+  const adb = new AdbClient({ platform: 'linux' })
   adb.locate = async () => 'adb'
   adb.command = async () => 'List of devices attached\n127.0.0.1:16384 device model:MuMu\nemulator-5554 device model:MuMu'
   adb.shell = async () => 'abcdef12345\n12345678-1234-1234-1234-123456789012\n15'

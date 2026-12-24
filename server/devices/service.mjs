@@ -146,7 +146,7 @@ export class DeviceService {
     }
     await this.requirePool(port, { mode })
     const device = await this.findDevice(id)
-    if (mode === 'tun' && !/^127\.0\.0\.1:\d{4,5}$/.test(device.serial)) throw deviceError('整机模式仅支持本机 MuMu。', 'TUN_DEVICE_UNSUPPORTED')
+    if (mode === 'tun' && !device.canTunnel) throw deviceError('整机模式需要已核验的本机模拟器和 Android 10 或更高版本，请检查电脑端桥接版本。', 'TUN_DEVICE_UNSUPPORTED')
     if (existing && existing.phase !== 'disconnected') {
       if (existing.port !== port) throw deviceError('请先断开当前接入，再更换代理池。', 'DEVICE_ALREADY_BOUND')
       await this.establish(device, existing)

@@ -1,3 +1,4 @@
+import { localSerial } from './emulators.mjs'
 import { spawn } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +11,7 @@ const executable = fileURLToPath(new URL('../../.local/companion/ppm-gateway.exe
 const workers = new Map()
 
 export function validTunnelRequest(serial, port, key, action) {
-  return /^127\.0\.0\.1:\d{4,5}$/.test(serial) && Number.isInteger(port) && port >= 17900 && port <= 17999 &&
+  return localSerial(serial) && Number.isInteger(port) && port >= 17900 && port <= 17999 &&
     typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) && ['prepare', 'start', 'stop', 'verify'].includes(action)
 }
 
@@ -53,8 +54,10 @@ async function currentSession(adb, serial) {
 }
 
 async function requireIdleVpn(adb, serial) {
-  if (!/Active vpn type: -1\b/.test(await adb.shell(serial, 'dumpsys vpn_management'))) {
-    throw deviceError('检测到其他 VPN 或无法判断状态，请先在 MuMu 断开其他 VPN。', 'TUN_CONFLICT')
+  const dump = await adb.shell(serial, 'dumpsys vpn_management')
+  const types = [...dump.matchAll(/Active vpn type:\s*(-?\d+)\b/g)]
+  if (!types.length || types.some(match => match[1] !== '-1')) {
+    throw deviceError('检测到其他 VPN 或无法判断状态，请先在模拟器断开其他 VPN。', 'TUN_CONFLICT')
   }
 }
 
@@ -67,11 +70,11 @@ async function launchVpn(adb, serial, key) {
     await delay(400)
     if (await currentSession(adb, serial) === key.slice(0,16)) return
   }
-  throw deviceError('整机代理未启动，请在 MuMu 中允许 VPN 连接后重试。', 'TUN_PERMISSION')
+  throw deviceError('整机代理未启动，请在模拟器中允许 VPN 连接后重试。', 'TUN_PERMISSION')
 }
 
 export async function manageTunnel(adb, serial, port, key, action) {
-  if (!validTunnelRequest(serial, port, key, action)) throw deviceError('整机代理需要本机 MuMu 和有效的 Mixed 端口。', 'INVALID_TUN', 400)
+  if (!validTunnelRequest(serial, port, key, action)) throw deviceError('整机代理需要本机模拟器和有效的 Mixed 端口。', 'INVALID_TUN', 400)
   const id = key.slice(0, 16)
   const target = 'localabstract:ppm.tun.' + id
   const worker = workers.get(key)

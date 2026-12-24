@@ -53,6 +53,19 @@ test('preparation synchronizes project versions, preserves dependencies/core/his
   await assert.rejects(validateReleasePlan(root, plan), /升级范围/)
 })
 
+test('a desktop-only patch can be skipped only when the exact intermediate version is recorded', async t => {
+  const root = await fixture(t)
+  const plan = await prepareRelease(root, { bump: 'patch' })
+  for (const file of RELEASE_FILES) {
+    const target = path.join(root, file)
+    await writeFile(target, (await readFile(target, 'utf8')).replaceAll('1.3.1', '1.3.2'))
+  }
+  const manual = { ...plan, version: '1.3.2', tag: 'v1.3.2', skippedPatch: '1.3.1' }
+  await validateReleasePlan(root, manual)
+  await assert.rejects(validateReleasePlan(root, { ...manual, skippedPatch: '1.3.0' }), /发布计划无效/)
+  await assert.rejects(validateReleasePlan(root, { ...manual, skippedPatch: undefined }), /发布计划无效/)
+})
+
 test('successive patches include the last release and reject a stale range even when the plan matches', async t => {
   const root = await fixture(t)
   const first = await prepareRelease(root, { bump: 'patch' })

@@ -63,7 +63,7 @@ function LabResult({ result }) {
 export function DeviceDiagnostics({ device, port, busy, setBusy, request }) {
   const [results, setResults] = useState({});
   const [error, setError] = useState('');
-  const emulator = /^127\.0\.0\.1:\d{4,5}$/.test(device.serial);
+  const emulator = device.canTunnel;
   const run = async mode => {
     setBusy(mode);
     setError('');
@@ -87,7 +87,7 @@ export function DeviceDiagnostics({ device, port, busy, setBusy, request }) {
       </div>
     </header>
     <div aria-live="polite">
-      {busy === 'lab' && <p>请将 MuMu 中的 PPM Network Lab 保持在前台，首次使用时同意 Android 授权。正在执行 6 轮测试…</p>}
+      {busy === 'lab' && <p>请将 模拟器 中的 PPM Network Lab 保持在前台，首次使用时同意 Android 授权。正在执行 6 轮测试…</p>}
       {error && <p role="alert">{error}</p>}
       {results.compare && <Comparison result={results.compare}/>}
       {results.lab && <LabResult result={results.lab}/>}

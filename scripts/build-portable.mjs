@@ -67,6 +67,9 @@ async function main() {
 
   const appFiles = ['server', 'shared', 'scripts', 'release', 'dist', 'package.json', 'package-lock.json']
   for (const value of appFiles) await cp(path.join(projectRoot, value), path.join(stage, 'app', value), { recursive: true })
+  for (const file of ['runner.mjs', 'session.mjs']) {
+    await cp(path.join(projectRoot, 'companion', file), path.join(stage, 'app', 'companion', file))
+  }
   await copyDocumentation(projectRoot, stage)
   await copyPortableLaunchers(projectRoot, stage)
   const nodeName = process.platform === 'win32' ? 'node.exe' : 'node'

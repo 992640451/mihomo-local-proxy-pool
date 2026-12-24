@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-24
+
+- Windows desktop, Windows portable and the Windows bridge for Docker now recognize MuMu, Genymotion Desktop (QEMU) and BlueStacks 5. Select a pool, verify egress and restore settings per instance.
+- Device access shows offline instances, disabled debugging and conflicting identities. TUN requires a verified local emulator running Android 10 or newer. Android 9 supports lightweight proxy mode.
+- Docker users should update and restart the Windows bridge. Linux and macOS portable builds retain lightweight access for authorized ADB devices.
+
 ## [1.7.2] - 2026-12-22
 
 - The Windows desktop app now offers “Repair entry” under My Proxies for Freecat nodes. The wizard waits for the official client to connect before collecting a new address. If the connection drops, you can retry in the same window.

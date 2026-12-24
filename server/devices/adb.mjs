@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { access } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
+import { deviceHash, windowsEmulators } from './emulators.mjs'
 import path from 'node:path'
 
 const execute = promisify(execFile)
@@ -42,14 +42,14 @@ async function exists(file) {
 }
 
 export class AdbClient {
-  constructor({ run = runFile, env = process.env, platform = process.platform } = {}) {
-    Object.assign(this, { run, env, platform })
+  constructor({ run = runFile, env = process.env, platform = process.platform, inventory = windowsEmulators } = {}) {
+    Object.assign(this, { run, env, platform, inventory })
     this.executable = null
     this.manager = null
     this.discoveredAt = 0
   }
 
-  async locate() {
+  async locate(bundled = []) {
     if (this.executable && Date.now() - this.discoveredAt < 30000) return this.executable
     const executableName = this.platform === 'win32' ? 'adb.exe' : 'adb'
     const candidates = []
@@ -73,14 +73,14 @@ export class AdbClient {
     for (const sdk of [this.env.ANDROID_HOME, this.env.ANDROID_SDK_ROOT, this.env.LOCALAPPDATA && path.join(this.env.LOCALAPPDATA, 'Android', 'Sdk')].filter(Boolean)) candidates.push(path.join(sdk, 'platform-tools', executableName))
     this.executable = null
     this.manager = null
-    for (const candidate of [...new Set(candidates)]) {
+    for (const candidate of new Set([...candidates, ...bundled])) {
       if (!await exists(candidate)) continue
       if (!this.executable) this.executable = candidate
       const manager = path.join(path.dirname(candidate), 'MuMuManager.exe')
       if (this.platform === 'win32' && await exists(manager)) { this.executable = candidate; this.manager = manager; break }
     }
     this.discoveredAt = Date.now()
-    if (!this.executable) throw deviceError('未找到 ADB。请先启动 MuMu，再点击“刷新设备”；其他 Android 设备可通过 Android SDK 的 ADB 接入。', 'ADB_NOT_FOUND', 503)
+    if (!this.executable) throw deviceError('未找到 ADB。请先启动模拟器，再点击“刷新设备”；其他 Android 设备可通过 Android SDK 的 ADB 接入。', 'ADB_NOT_FOUND', 503)
     return this.executable
   }
 
@@ -88,7 +88,10 @@ export class AdbClient {
   async shell(serial, command, timeout) { return this.command(['-s', serial, 'shell', '-T', command], timeout) }
 
   async discover() {
-    await this.locate()
+    const host = this.platform === 'win32' ? await this.inventory(this.run).catch(() => ({
+      devices: [], warnings: ['无法核对 Windows 模拟器归属，整机模式已停用。'],
+    })) : { devices: [] }
+    await this.locate(host.candidates)
     let instances = []
     if (this.manager) {
       try {
@@ -97,41 +100,82 @@ export class AdbClient {
         await Promise.all(instances.map(item => this.command(['connect', `127.0.0.1:${Number(item.adb_port)}`]).catch(() => {})))
       } catch {}
     }
-    const rows = parseDevices(await this.command(['devices', '-l']))
+    const list = async () => parseDevices(await this.command(['devices', '-l']))
+    let rows = await list()
+    const known = new Set(rows.map(row => row.serial))
+    const endpoints = new Map()
+    const missing = []
+    for (const item of host.devices) {
+      if (!item.serial) continue
+      const alias = 'emulator-' + (Number(item.serial.split(':')[1]) - 1)
+      if (item.provider === 'BlueStacks 5' && known.has(alias) && !known.has(item.serial)) item.serial = alias
+      endpoints.set(item.serial, item)
+      if (item.state === 'waiting' && !known.has(item.serial)) missing.push(item.serial)
+    }
+    if (missing.length) {
+      await Promise.all(missing.map(serial => this.command(['connect', serial]).catch(() => {})))
+      rows = await list()
+    }
     const inspected = await Promise.all(rows.map(async row => {
-      if (row.state !== 'device') return { ...row, id: `unavailable:${row.serial}`, aliases: [row.serial] }
+      const emulator = endpoints.get(row.serial)
+      if (emulator && emulator.state !== 'waiting') return null
+      const unavailable = state => {
+        if (emulator) { emulator.state = state; return null }
+        return { ...row, state, id: 'unavailable:' + row.serial, aliases: [row.serial] }
+      }
+      if (row.state !== 'device') return unavailable(row.state)
       try {
         const result = await this.shell(row.serial, 'settings get secure android_id; cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.release')
         const [androidId, bootId, androidVersion] = result.split(/\r?\n/).map(value => value.trim())
-        if (!bootId || !/^[0-9a-f-]{36}$/i.test(bootId)) throw new Error('missing identity')
+        if (!bootId || !/^[0-9a-f-]{36}$/i.test(bootId)) return unavailable('offline')
         const stable = androidId && androidId !== 'null'
-        const id = createHash('sha256').update(stable ? `android:${androidId}` : `boot:${bootId}`).digest('hex').slice(0, 24)
-        const instance = instances.find(item => row.serial === `127.0.0.1:${item.adb_port}`)
-        return { ...row, id, bootId, stable: Boolean(stable), androidVersion, name: instance?.name || row.model, aliases: [row.serial] }
-      } catch { return { ...row, id: `unavailable:${row.serial}`, state: 'offline', aliases: [row.serial] } }
+        const androidKey = deviceHash(stable ? 'android:' + androidId : 'boot:' + bootId)
+        if (emulator?.provider === 'BlueStacks 5' && deviceHash('android:' + androidId.toLowerCase()) !== emulator.id) {
+          return unavailable('ambiguous')
+        }
+        const instance = instances.find(item => row.serial === '127.0.0.1:' + item.adb_port)
+        const provider = emulator?.provider || (host.mumu?.includes(row.serial) ? 'MuMu' : null)
+        const canTunnel = Boolean(provider) && Number(androidVersion?.split('.')[0]) >= 10
+        return { ...row, id: emulator?.id || androidKey, bootId, stable: Boolean(emulator || stable), androidVersion,
+          provider, canTunnel, name: emulator?.name || instance?.name || row.model, aliases: [row.serial] }
+      } catch { return unavailable('offline') }
     }))
+    // Prefer the verified transport over another ADB alias of the same boot.
     const byBoot = new Map()
-    for (const item of inspected) {
+    for (const item of inspected.filter(Boolean).sort((a,b) => Number(Boolean(b.provider)) - Number(Boolean(a.provider)))) {
       const key = item.bootId || item.serial
       const existing = byBoot.get(key)
       if (existing) { existing.aliases.push(item.serial); continue }
       byBoot.set(key, item)
     }
     const devices = [...byBoot.values()]
+    for (const item of host.devices) {
+      if (item.state !== 'waiting' || !devices.some(row => row.serial === item.serial)) devices.push(item)
+    }
+    for (const warning of host.warnings || []) {
+      devices.push({ id: 'warning:' + devices.length, state: 'unverified', name: warning })
+    }
     // Cloned Android IDs are ambiguous across reboots. Require a fresh selection.
     for (const item of devices) {
       if (devices.filter(other => other.id === item.id).length > 1) item.ambiguous = true
     }
-    for (const item of devices) if (item.ambiguous) { item.id = createHash('sha256').update(`${item.id}:${item.bootId}`).digest('hex').slice(0, 24); item.stable = false }
+    for (const item of devices) if (item.ambiguous) {
+      item.id = deviceHash(item.id + ':' + (item.bootId || item.serial))
+      item.stable = false
+      item.canTunnel = false
+    }
+    this.tunnelDevices = new Set(devices.filter(row => row.canTunnel).map(row => row.serial))
     return devices
   }
 
   getProxy(serial) { return this.shell(serial, 'settings get global http_proxy') }
   async tunnel(serial, port, key, action) {
+    if (action !== 'stop' && !this.tunnelDevices?.has(serial)) throw deviceError('整机模式需要已核验的本机模拟器和 Android 10 或更高版本。', 'TUN_DEVICE_UNSUPPORTED')
     const { manageTunnel } = await import('./tunnel.mjs')
     return manageTunnel(this, serial, port, key, action)
   }
   async diagnose(serial, port, mode) {
+    if (mode === 'lab' && !this.tunnelDevices?.has(serial)) throw deviceError('请先核验本机模拟器和 Android 版本。', 'LAB_UNSUPPORTED')
     const { diagnoseDevice } = await import('./diagnostics.mjs')
     return diagnoseDevice(this, serial, port, mode)
   }

@@ -229,7 +229,9 @@ Browsers, IDEs, downloaders, and crawlers usually accept the same settings: host
 
 Multiple exit IPs usually indicate that rotation is working. Different nodes may share the same public exit, so one unique IP does not always mean round robin failed. Check node health and Mihomo logs as well.
 
-## MuMu / Android without an APK (portable service or Docker Desktop)
+## Emulators and Android (portable service or Docker Desktop)
+
+Windows hosts discover MuMu, Genymotion Desktop (QEMU) by UUID and BlueStacks 5 by Android ID. Enable the local Android debug bridge under Advanced in BlueStacks. Resolve conflicting IDs or ports before connecting. TUN requires a verified local emulator running Android 10 or newer. Linux and macOS hosts support lightweight access to authorized ADB devices. Update and restart the Windows bridge after upgrading Docker.
 
 The portable service can use ADB directly. For Docker Desktop on Windows, use Node.js 22 or later in the project directory. Run `node scripts/adb-bridge.mjs --init` once to configure a private bridge key in the existing `.env`, then run `npm run docker:update`. The bridge listens on `127.0.0.1:45467` and supports host ports 17900–17999 and device ports 27900–27999.
 
@@ -239,11 +241,11 @@ The Startup shortcut launches the watcher at sign-in. While you are signed in, t
 
 While cleanup is pending, traffic may still use the proxy. **清理后接入** queues a pool for automatic connection after cleanup. Changing or cancelling the queued connection preserves cleanup. The manager checks the Android proxy and its ADB tunnel before showing **已断开** (Disconnected). To disable Docker access, disconnect first, wait for restoration, then run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/managed-adb-bridge.ps1 uninstall` with the same account and permissions used for installation. This removes the recovery task and Startup shortcut and stops the watcher and managed bridge. Stop any manually started bridge, remove `PPM_ADB_BRIDGE_TOKEN` from `.env` and run `npm run docker:update`.
 
-Start MuMu, open **设备接入 → MuMu** (Device access → MuMu), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
+Start the emulator, open **设备接入 → 模拟器** (Device access → Emulators), select a ready device and an enabled HTTP / Mixed pool, and click **一键接入** (Connect). A single device and pool are selected automatically. Physical devices require ADB debugging authorization. Use **断开并恢复原设置** to disconnect and restore the previous proxy; offline cleanup resumes when the device returns.
 
 This lightweight mode needs no APK or root. It uses ADB reverse forwarding and the Android system HTTP proxy. Only applications that honor that proxy are covered. Games, native networking libraries, UDP and DNS may bypass it; this is neither full-device tunneling nor a kill switch. Verification sends one plain HTTP request from Android through the proxy to `ipwho.is`; it verifies that path, not every application's traffic.
 
-**MuMu TUN mode on Windows** requires the [gateway and APKs](companion/README.md) on the bridge PC. When connecting a new emulator, the bridge installs missing companion apps via ADB and keeps compatible versions. Disconnect lightweight mode, select TUN and an enabled Mixed pool on ports 17900–17999, then connect and allow the Android VPN. The VPN suspends the HTTP proxy and captures ordinary app TCP, UDP and DNS over both IP families. Public IPv6 and UDP depend on the upstream. The VPN stays up on transport loss. Disconnect in the manager to restore the original settings. Force-stopping the APK, revoking VPN consent or rebooting may allow direct traffic.
+**Emulator TUN mode on Windows** requires the [gateway and APKs](companion/README.md) on the bridge PC. When connecting a new emulator, the bridge installs missing companion apps via ADB and keeps compatible versions. Disconnect lightweight mode, select TUN and an enabled Mixed pool on ports 17900–17999, then connect and allow the Android VPN. The VPN suspends the HTTP proxy and captures ordinary app TCP, UDP and DNS over both IP families. Public IPv6 and UDP depend on the upstream. The VPN stays up on transport loss. Disconnect in the manager to restore the original settings. Force-stopping the APK, revoking VPN consent or rebooting may allow direct traffic.
 
 The service discovers the running MuMu installation and ADB, merges duplicate device aliases, and maintains selected mappings. A clean manager shutdown restores the original setting; starting again reconnects enabled bindings. Manual proxy changes and other tools' mappings are preserved. Session-rotation pools and direct host ADB control from Docker are not supported in this mode.
 

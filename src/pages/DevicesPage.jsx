@@ -33,7 +33,7 @@ export function DevicesPage({ section, ports, navigate }) {
       <h1>设备接入</h1>
       <nav className="library-switch" aria-label="接入方式">
         <button aria-pressed={!browser} onClick={() => navigate('devices', { section: 'mumu' })}>
-          <DeviceMobile size={18} /> MuMu
+          <DeviceMobile size={18} /> 模拟器
         </button>
         <button aria-pressed={browser} onClick={() => navigate('devices', { section: 'browser' })}>
           <Browser size={18} /> 浏览器
@@ -41,7 +41,7 @@ export function DevicesPage({ section, ports, navigate }) {
       </nav>
     </header>
     <Activity mode={browser ? 'hidden' : 'visible'}>
-      <MuMuAccess ports={ports} />
+      <AndroidAccess ports={ports} />
     </Activity>
     <Activity mode={browser ? 'visible' : 'hidden'}>
       <BrowserAccess ports={ports} navigate={navigate} />
@@ -49,7 +49,12 @@ export function DevicesPage({ section, ports, navigate }) {
   </div>;
 }
 
-function MuMuAccess({ ports }) {
+const deviceStates = {
+  unauthorized: '请允许 USB 调试', offline: '离线', waiting: '等待 ADB',
+  adbDisabled: '请在设置 → 高级开启 Android 调试桥', unverified: '未核验本机端口', ambiguous: '实例标识或端口冲突',
+};
+
+function AndroidAccess({ ports }) {
   const [data, setData] = useState(null), [selected, setSelected] = useState(''), [port, setPort] = useState('');
   const [error, setError] = useState(''), [loadError, setLoadError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
   const [disconnectId, setDisconnectId] = useState('');
@@ -89,7 +94,7 @@ function MuMuAccess({ ports }) {
   const attached = binding?.enabled && !cleaning;
   const tun = (attached || cleaning ? binding.mode : mode) === 'tun';
   const pools = data?.pools.filter(pool => !tun || tunPool(pool)) || [];
-  const canTunnel = /^127\.0\.0\.1:\d{4,5}$/.test(device?.serial);
+  const canTunnel = device?.canTunnel;
   const offlineBindings = data?.bindings.filter(item => (item.enabled || item.phase === 'disconnecting' || item.deviceId === selected)
     && !data.devices.some(row => row.id === item.deviceId));
   const byPort = new Map(ports.map(item => [Number(item.port), item]));
@@ -140,8 +145,8 @@ function MuMuAccess({ ports }) {
     <section className="data-card device-setup">
       <header className="device-card-head">
         <div>
-          <h2>MuMu 模拟器</h2>
-          <p>启动 MuMu 后选择设备和代理池。也可以通过 USB 连接已授权调试的 Android 设备。</p>
+          <h2>模拟器与 Android 设备</h2>
+          <p>Windows 支持 MuMu、Genymotion Desktop 和 BlueStacks 5。真机请通过 USB 连接并允许调试。</p>
         </div>
         <button className="button ghost" disabled={Boolean(busy)} onClick={() => refresh()}>
           <ArrowClockwise size={16} /> 刷新设备
@@ -154,7 +159,7 @@ function MuMuAccess({ ports }) {
           <label>设备<Select ariaLabel="设备" value={selected} disabled={Boolean(busy)} onChange={value => { setSelected(value); setMode('light'); setPort(''); setDisconnectId(''); setError(''); setNotice(''); }}>
             <option value="">选择设备</option>
             {offlineBindings?.map(item => <option key={item.deviceId} value={item.deviceId}>{item.name}（离线）</option>)}
-            {data?.devices.map(item => <option key={item.id} value={item.id}>{item.name || item.model} · {item.serial}{item.state === 'unauthorized' ? '（请允许 USB 调试）' : item.state === 'offline' ? '（离线）' : ''}</option>)}
+            {data?.devices.map(item => <option key={item.id} value={item.id}>{[item.provider, item.name || item.model, item.serial, deviceStates[item.state]].filter(Boolean).join(' · ')}</option>)}
           </Select></label>
           <label>代理模式<Select ariaLabel="代理模式" value={tun ? 'tun' : 'light'} disabled={Boolean(busy || attached || cleaning)} onChange={value => { setMode(value); setPort(''); setError(''); setNotice(''); }}>
             <option value="light">轻量 · 系统代理</option>
@@ -166,9 +171,10 @@ function MuMuAccess({ ports }) {
             {selectedPort && !available && <option value={selectedPort} disabled>{labelFor({ port: selectedPort })}（不可用）</option>}
           </Select></label>
         </div>
-        {data && !pools.length && <p className="observation-note">请在「我的代理」中启用{tun ? ' Mixed（17900–17999）' : ' HTTP 或 Mixed '}代理。MuMu 暂不支持会话轮换。</p>}
+        {data && !pools.length && <p className="observation-note">请在「我的代理」中启用{tun ? ' Mixed（17900–17999）' : ' HTTP 或 Mixed '}代理。模拟器暂不支持会话轮换。</p>}
         {attached && <p className="observation-note">切换模式或代理池前，请先断开并恢复原设置。</p>}
-        {tun && busy === 'connect' && !notice && <p role="status">正在检查配套应用并建立整机通道。请留意 MuMu 的应用安装和 VPN 授权提示。</p>}
+        {tun && busy === 'connect' && !notice && <p role="status">正在检查配套应用并建立整机通道。请留意模拟器的应用安装和 VPN 授权提示。</p>}
+        {device?.state === 'device' && !canTunnel && <p className="observation-note">当前设备仅支持轻量代理。整机模式需要 Windows 主机核验模拟器归属，且 Android 版本至少为 10。</p>}
         {device && !device.stable && device.state === 'device' && <p className="observation-note">此设备标识不稳定，重启后可能需要重新选择接入。</p>}
         <div className="device-actions">
           {attached ? <>
@@ -193,7 +199,7 @@ function MuMuAccess({ ports }) {
         <Info size={18} />
         {tun ? <div>
           <strong>整机模式 · Android VPN</strong>
-          <p>点击「一键接入」会通过 ADB 自动补装 PPM Network Lab 和出口验证工具 PPM Path Check，必要时升级旧版主应用。首次连接请在 MuMu 中允许 VPN。</p>
+          <p>点击「一键接入」会通过 ADB 自动补装 PPM Network Lab 和出口验证工具 PPM Path Check，必要时升级旧版主应用。首次连接请在模拟器中允许 VPN。</p>
           <p>接入后暂停系统 HTTP 代理，接管普通应用的 IPv4、IPv6、TCP、UDP 和 DNS。UDP 和 IPv6 需要节点支持。</p>
           <p>电脑通道中断时，运行中的 VPN 会阻断联网。关闭 VPN、强停应用或重启期间可能直连。验证使用 PPM Path Check 访问 ipinfo.io、Cloudflare STUN 和公共 DNS。</p>
         </div> : <div>

@@ -1,3 +1,4 @@
+import { localSerial } from '../server/devices/emulators.mjs'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -8,7 +9,7 @@ import { createSession } from './session.mjs'
 
 export async function runLab({ serial, port, rounds, adb, signal, log = () => {}, consentMs = 240000, onFirstSample }) {
   let outcome
-  if (!/^127\.0\.0\.1:\d{4,5}$/.test(serial) || !/^179\d\d$/.test(String(port))
+  if (!localSerial(serial) || !/^179\d\d$/.test(String(port))
       || !Number.isInteger(rounds) || rounds < 2 || rounds > 180) {
     throw new Error('Usage: node companion/run.mjs 127.0.0.1:DEVICE_PORT 179xx [rounds 2..180]')
   }

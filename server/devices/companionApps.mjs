@@ -1,3 +1,4 @@
+import { localSerial } from './emulators.mjs'
 import { access } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { deviceError } from './adb.mjs'
@@ -50,7 +51,7 @@ async function ensureApp(adb, serial, packages, app, checkFile) {
       const output = await adb.command([...args, path], 45000)
       if (!/^Success\b/m.test(output)) throw new Error('Installation not confirmed')
     } catch {
-      throw deviceError(`${app.name} 安装失败，请检查 MuMu 的安装提示、ADB 授权、剩余空间及原应用签名。不会自动卸载已有应用。`, 'TUN_INSTALL_FAILED', 502)
+      throw deviceError(`${app.name} 安装失败，请检查模拟器的安装提示、ADB 授权、剩余空间及原应用签名。不会自动卸载已有应用。`, 'TUN_INSTALL_FAILED', 502)
     }
   }
   if (!await hasComponent(adb, serial, app)) {
@@ -62,10 +63,10 @@ async function ensureApp(adb, serial, packages, app, checkFile) {
 // Called only on explicit TUN connection. Reconciliation must not reinstall
 // software the user removed, and a diagnostic failure cannot block the VPN.
 export async function ensureCompanionApps(adb, serial, checkFile = access) {
-  if (!/^127\.0\.0\.1:\d{4,5}$/.test(serial)) throw deviceError('自动安装仅支持本机 MuMu。', 'TUN_DEVICE_UNSUPPORTED')
+  if (!localSerial(serial)) throw deviceError('自动安装仅支持本机模拟器。', 'TUN_DEVICE_UNSUPPORTED')
   const packages = await adb.shell(serial, 'pm list packages --user current --show-versioncode org.localprobe')
   if (packages.trim() && !packages.split(/\r?\n/).every(line => line.startsWith('package:'))) {
-    throw deviceError('无法读取 MuMu 应用列表，请检查 ADB 授权后重试。', 'TUN_APP_QUERY_FAILED')
+    throw deviceError('无法读取模拟器应用列表，请检查 ADB 授权后重试。', 'TUN_APP_QUERY_FAILED')
   }
   const installed = []
   if (await ensureApp(adb, serial, packages, vpn, checkFile)) installed.push(vpn.name)

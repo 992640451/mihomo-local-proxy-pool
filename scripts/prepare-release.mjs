@@ -92,9 +92,16 @@ export async function prepareRelease(root, { bump, upgrade = 'preserve', date = 
   return plan
 }
 
+// A desktop-only build may have already used the next patch number.
+function matchesReleaseVersion(plan) {
+  const next = nextVersion(plan.previousVersion, plan.bump)
+  if (plan.skippedPatch === undefined) return next === plan.version
+  return plan.bump === 'patch' && plan.skippedPatch === next && nextVersion(next, 'patch') === plan.version
+}
+
 export async function validateReleasePlan(root, plan) {
   if (plan?.schemaVersion !== 1 || !stable(plan.previousVersion) || !stable(plan.version) ||
-      !/^[a-f0-9]{40}$/.test(plan.baseSha || '') || plan.tag !== `v${plan.version}` || nextVersion(plan.previousVersion, plan.bump) !== plan.version) throw new Error('发布计划无效')
+      !/^[a-f0-9]{40}$/.test(plan.baseSha || '') || plan.tag !== `v${plan.version}` || !matchesReleaseVersion(plan)) throw new Error('发布计划无效')
   const read = async file => JSON.parse(await readFile(path.join(root, file), 'utf8'))
   const pkg = await read('package.json'), lock = await read('package-lock.json'), policy = await read('release/update-policy.json')
   if (pkg.version !== plan.version || lock.version !== plan.version || lock.packages?.['']?.version !== plan.version) throw new Error('发布计划与包版本不一致')

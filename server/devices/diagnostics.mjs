@@ -1,3 +1,4 @@
+import { localSerial } from './emulators.mjs'
 import { isIP } from 'node:net'
 import { deviceError, reverseTarget } from './adb.mjs'
 
@@ -24,7 +25,7 @@ async function readPath(adb, serial, localPort) {
 
 // The shell is a special Android UID. Cross-check with a regular app outside the VPN test package.
 export async function readAppPaths(adb, serial, full = false) {
-  if (!/^127\.0\.0\.1:\d{4,5}$/.test(serial)) return null
+  if (!localSerial(serial)) return null
   try {
     const installed = await adb.shell(serial,'pm list instrumentation org.localprobe.pathcheck')
     if (!installed.includes('org.localprobe.pathcheck/.PathCheck') &&
@@ -72,10 +73,10 @@ export async function diagnoseDevice(adb, serial, port, mode) {
     throw deviceError('请选择有效的诊断类型和代理池。','INVALID_DIAGNOSTIC',400)
   }
   if (mode === 'compare') return comparePaths(adb,serial,port)
-  if (!/^127\.0\.0\.1:\d{4,5}$/.test(serial)) throw deviceError('P1 仅支持本机 MuMu 实例。','LAB_UNSUPPORTED',400)
+  if (!localSerial(serial)) throw deviceError('P1 仅支持本机模拟器实例。','LAB_UNSUPPORTED',400)
   if (!await mapping(adb, serial, port)) throw deviceError('请先确认设备已接入所选代理池。','DEVICE_POOL_MISMATCH',409)
   if (!(await adb.shell(serial,'pm path org.localprobe.ppmcompanion')).startsWith('package:')) {
-    throw deviceError('请在 MuMu 安装 PPM Network Lab 测试包。','LAB_NOT_INSTALLED',409)
+    throw deviceError('请在模拟器安装 PPM Network Lab 测试包。','LAB_NOT_INSTALLED',409)
   }
   const { runLab } = await import('../../companion/runner.mjs').catch(() => {
     throw deviceError('电脑端缺少 P1 诊断模块，请检查桥接程序所在目录。','LAB_UNAVAILABLE',503)
