@@ -6,6 +6,12 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-12-25
+
+- Updated Vite from 8.3.4 to 8.3.7 to address a development server security issue (GHSA-p4f5-76q4-ffq7). If running from source, update the checkout, run `npm ci` and restart the development server.
+- Updated golang.org/x/net in the Windows TUN gateway from 0.52.0 to 0.55.0 (GHSA-5cv4-jp36-h3mw). Windows desktop includes the rebuilt gateway. If you installed a separate Windows gateway for portable or Docker use, update the source on the bridge PC, disconnect TUN, run `companion/build.ps1 -Gateway` and reconnect.
+- Windows, Linux and macOS portable archives and the Docker image now ship as 1.7.5. Direct updates are supported from 1.4.1 through 1.7.4.
+
 ## [1.7.4] - 2026-12-24
 
 - Windows desktop, Windows portable and the Windows bridge for Docker now recognize MuMu, Genymotion Desktop (QEMU) and BlueStacks 5. Select a pool, verify egress and restore settings per instance.

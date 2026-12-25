@@ -6,6 +6,12 @@
 
 ## [未发布]
 
+## [1.7.5] - 2026-12-25
+
+- 将 Vite 从 8.3.4 更新至 8.3.7，修复开发服务器的安全问题（GHSA-p4f5-76q4-ffq7）。从源码运行的用户请更新代码后执行 `npm ci`，再重启开发服务器。
+- 将 Windows 整机代理网关的 golang.org/x/net 从 0.52.0 更新至 0.55.0（GHSA-5cv4-jp36-h3mw）。桌面版已内置新网关。便携版或 Docker 用户如单独部署过 Windows 网关，请在桥接电脑更新源码，断开整机代理后运行 `companion/build.ps1 -Gateway`，再重新接入。
+- Windows、Linux、macOS 便携包和 Docker 镜像统一更新至 1.7.5。支持从 1.4.1 至 1.7.4 直接更新。
+
 ## [1.7.4] - 2026-12-24
 
 - Windows 桌面版、Windows 便携版和 Docker 的 Windows 桥接统一支持 MuMu、Genymotion Desktop（QEMU）与 BlueStacks 5。可按实例选择代理池、验证出口并恢复原设置。
