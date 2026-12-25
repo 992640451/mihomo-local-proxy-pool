@@ -6,6 +6,8 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-12-25
+
 - Repairing a proxy entry on Windows now preserves device bindings, ADB mappings and the Android VPN. Connections may pause briefly during the reload. Entry checks still run, and a successful repair clears stale exit results for affected devices.
 - Fixed detection of idle VPNs on Genymotion. The Android VPN consent prompt now has a 120-second countdown and a cancel button. For an unbound PPM tunnel, open the emulator's VPN settings from the device page.
 - When a virtual DNS query over TCP fails, the Windows VPN gateway retries over HTTPS through the same proxy pool and resolver.
