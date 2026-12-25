@@ -102,8 +102,8 @@ namespace ProxyPortManager
         void ApplyEntry(EntryDraft draft,Pool pool)
         {
             Require(!overrideReadError,"无法读取原有修复记录，已保留原文件。");
-            Require(!sessions.Any() && devices.Count==0 && !Pools().Any(p=>p.browserState=="running"),
-                "配置重载前请先结束活动会话、断开设备并关闭已接入的浏览器。绑定关系将保留。");
+            Require(!sessions.Any() && !Pools().Any(p=>p.browserState=="running"),
+                "请先结束活动代理会话并关闭已接入的浏览器。模拟器和其他设备可以保持接入。");
             Require(CoreAlive() && EntryTable.Owns(process.Id,pool.port),"端口不可用，请先恢复本地内核。");
             foreach(int port in draft.affected)probes.Remove(port);
             CommitEntry(draft,Reload,()=>{
@@ -116,6 +116,13 @@ namespace ProxyPortManager
                 if(pool.protocol=="Mixed")CheckExit(process.Id,pool.port,true,region);
                 Require(EntryNetwork(DirectInterface(draft.ip))==draft.network,"复测期间网络发生变化。");
             },RestoreCore);
+            // Only the upstream route changed. Keep the device journal, ADB
+            // mappings and gateways intact, but retire results for the old route.
+            foreach(var device in view.devices.Where(d=>draft.affected.Contains(d.port))){
+                deviceReports.Remove(device.id);
+                devices.ClearVpnReport(device.id);
+                device.check=null;
+            }
             probes[pool.port]=new ProbeStatus{state="online",detail="端口复测通过",
                 description="已单独验证 "+raw[draft.id]["name"]+"。其他节点需要分别验证。"};
         }

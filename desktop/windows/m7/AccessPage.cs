@@ -10,6 +10,7 @@ namespace ProxyPortManager
 {
     internal sealed partial class Session
     {
+        internal Action<VpnConsent> ConsentChanged=wait=>{};
         // A requested reconnect lasts for this application run only. Never adopt an external mapping.
         readonly Dictionary<string,Pool> reconnects=new Dictionary<string,Pool>();
         readonly Dictionary<string,string> deviceReports=new Dictionary<string,string>();
@@ -62,6 +63,23 @@ namespace ProxyPortManager
 
     internal sealed partial class DesktopApp
     {
+        readonly System.Windows.Threading.DispatcherTimer consentTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
+        VpnConsent consent;
+        void ShowConsent(VpnConsent wait)
+        {
+            consent=wait;
+            consentTimer.Stop();
+            Find<Border>("ConsentPanel").Visibility=wait==null?Visibility.Collapsed:Visibility.Visible;
+            if(wait==null)return;
+            if(quitting)wait.Cancel();
+            Find<Button>("CancelConsent").IsEnabled=true;
+            UpdateConsent();
+            consentTimer.Start();
+        }
+        void UpdateConsent()
+        {
+            if(consent!=null)Find<TextBlock>("ConsentStatus").Text="请在模拟器中允许 VPN 连接，还剩 "+consent.Remaining+" 秒";
+        }
         string selectedDevice;
         bool scanningDevices;
         async System.Threading.Tasks.Task RefreshDevices()
@@ -106,7 +124,7 @@ namespace ProxyPortManager
                     case "unauthorized": Status="待授权";break;
                     case "adbDisabled": Status="ADB 未开启";break;
                     case "external": Status="外部代理";break;
-                    case "vpnBusy": Status="检查 VPN";break;
+                    case "vpnBusy": Status=d.vpnIssue=="ppm"?"PPM 未绑定":d.vpnIssue=="active"?"其他 VPN":"VPN 状态未知";break;
                     default: Status="需要处理";break;
                 }
                 StatusInk=Ink(d.state=="connected"?Green:d.state=="available"?(night?"#91BEFF":"#265EA6"):d.state=="offline"?Slate:Orange);
@@ -300,6 +318,12 @@ namespace ProxyPortManager
                 connect.IsEnabled=canConnect && valid;
                 card.Children.Add(HeadingRow(Horizontal(connect,Pad(Text("接入后自动维护连接",13,Slate),12,0))));
                 if(d!=null && d.state!="available")card.Children.Add(Detail(DeviceStatus(d)));
+                if(d!=null && d.state=="vpnBusy" && d.vpnIssue=="ppm"){
+                    card.Children.Add(HeadingRow(Btn("打开模拟器 VPN 设置",async()=>{
+                        await Send(new{action="vpnSettings",d.id});
+                    })));
+                    card.Children.Add(Detail("断开后设备可能直连。确认状态变为可接入后，选择整机模式重新接入。"));
+                }
                 if(available.Length==0)card.Children.Add(HeadingRow(Btn(tun?"请启用 Mixed 代理池":"请启用 HTTP 或 Mixed 代理池",()=>Navigate(1))));
             }
             if(!String.IsNullOrEmpty(state.scanError) || devices.Length==0){

@@ -46,6 +46,7 @@ func main() {
 		os.Exit(1)
 	}
 	g := gateway{dialer: dialer.(proxy.ContextDialer), relay: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}, slots: make(chan struct{}, 1024)}
+	g.configureResolver()
 	link, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(forward), 3*time.Second)
 	if err != nil {
 		os.Exit(1)

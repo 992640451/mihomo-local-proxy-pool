@@ -265,6 +265,7 @@ namespace ProxyPortManager
         {
 #if M5
             public string sealedKey,boot;
+            [Newtonsoft.Json.JsonIgnore] public bool cancelSent;
             public bool Whole { get { return !String.IsNullOrEmpty(sealedKey); } }
 #endif
             public string deviceId,name,phase,previousProxy;

@@ -19,6 +19,9 @@ namespace ProxyPortManager
         internal int installs,starts,stops,links;
         internal string active="",boot="boot-a";
         internal string vpnDump,connectivity="";
+        internal bool prompt;
+        internal string pendingKey;
+        internal int settingsOpened;
         internal Device instance;
         internal Dictionary<int,string> forwards=new Dictionary<int,string>{{50001,"localabstract:ppm.tun.ffffffffffffffff"}};
         internal MockLink worker;
@@ -34,6 +37,8 @@ namespace ProxyPortManager
             if(command=="settings get global http_proxy")return ":0";
             if(command=="dumpsys vpn_management")return vpnDump ?? "Active vpn type: "+(vpnBusy||active!=""?"1":"-1");
             if(command=="dumpsys connectivity")return connectivity;
+            if(command=="dumpsys activity activities")return "ACTIVITY MANAGER ACTIVITIES\n"+(prompt?"org.localprobe.ppmcompanion/.TunnelControl":"");
+            if(command=="am start -a android.settings.VPN_SETTINGS"){settingsOpened++;return "Starting";}
             if(command.StartsWith("dumpsys activity service"))return active==""?"":"PPM_TUN="+active.Substring(0,16);
             if(command.StartsWith("pm list packages"))return installed?
                 "package:org.localprobe.ppmcompanion versionCode:"+(oldApp?"1":"2")+"\npackage:org.localprobe.pathcheck versionCode:1":"";
@@ -42,7 +47,11 @@ namespace ProxyPortManager
             if(command.StartsWith("am start -n "))
             {
                 string key=command.Substring(command.IndexOf("--es key ")+9,64);
-                if(command.EndsWith("--ez stop true")){stops++;if(active==key)active="";}
+                if(command.EndsWith("--ez stop true")){
+                    NativeChecks.Assert(command.Contains("-f 0x18000000"));
+                    stops++;if(active==key)active="";
+                }
+                else if(prompt){starts++;pendingKey=key;}
                 else {starts++;if(denied)throw new IOException();active=key;}
                 return "Starting";
             }
@@ -164,6 +173,31 @@ namespace ProxyPortManager
             connect();
             manager.Dispose();
             check(adb.active=="" && adb.forwards.Count==1 && !adb.worker.Alive);
+            using(var cancelled=open()){
+                adb.prompt=true;
+                bool dismissed=false;
+                cancelled.ConsentChanged=wait=>{
+                    if(wait==null)dismissed=true;
+                    else {check(wait.Remaining>60);wait.Cancel();}
+                };
+                ExpectFailure(()=>cancelled.ConnectVpn("qa",29688));
+                check(dismissed && cancelled.Count==1 && cancelled.Scan(false).Single().state=="pending");
+                // A delayed grant must still be cleaned up using the saved binding.
+                adb.prompt=false;
+                adb.active=adb.pendingKey;
+                check(cancelled.Scan(false).Single().state=="available" && cancelled.Count==0 && adb.active=="");
+                ExpectFailure(()=>cancelled.OpenVpnSettings("qa"));
+                adb.active=new string('f',64);
+                check(cancelled.Scan(false).Single().vpnIssue=="ppm");
+                cancelled.OpenVpnSettings("qa");
+                check(adb.settingsOpened==1 && adb.active!="" && adb.forwards.Count==1);
+                adb.active="";
+                adb.vpnBusy=true;
+                check(cancelled.Scan(false).Single().vpnIssue=="active");
+                ExpectFailure(()=>cancelled.OpenVpnSettings("qa"));
+                adb.vpnBusy=false;
+            }
+            Console.WriteLine("PASS VPN consent cancellation, late grant recovery, unbound PPM and external VPN isolation");
             Console.WriteLine("PASS M5 VPN conflict, consent failure, APK install/update, handshake failure, redaction, path checks, ADB restart, worker exit, reboot, external takeover, crash, offline cleanup");
             GenymotionChecks(open,adb);
             LegacyVpnChecks(open,adb);
@@ -177,6 +211,7 @@ namespace ProxyPortManager
             const string network="  NetworkAgentInfo{network{100} nc{[ Transports: WIFI Capabilities: INTERNET&NOT_VPN&VALIDATED]}}\r\n";
             const string connected="Current Networks:\r\n"+network+"Status for known UIDs:\r\n";
             check(Android.LegacyVpnIdle(dump,connected));
+            check(Android.LegacyVpnIdle(dump.Replace("[Legacy VPN]","org.localprobe.ppmcompanion"),connected));
             check(Android.LegacyVpnIdle(dump,connected.Replace("Status for", "    Requests: LISTEN:1\n      NetworkRequest [ Transports: VPN ]\nStatus for")));
             check(Android.LegacyVpnIdle(dump+"  10: [Legacy VPN]\r\n",connected+"Network Requests:\n Transports: VPN\n"));
             foreach(string invalid in new[]{"", "Permission Denial", "VPNs:\n  0: com.example.vpn", dump+"Error: unavailable"})
@@ -195,7 +230,7 @@ namespace ProxyPortManager
                 check(manager.Scan(false).Single().state=="vpnBusy");
                 ExpectFailure(()=>manager.ConnectVpn("genymotion:legacy",29688));
                 adb.connectivity="Permission Denial";
-                check(manager.Scan(false).Single().state=="vpnBusy");
+                check(manager.Scan(false).Single().vpnIssue=="unknown");
                 adb.connectivity=connected;adb.active=new string('f',64);
                 check(manager.Scan(false).Single().state=="vpnBusy");
                 adb.active="";adb.instance.verifiedGenymotion=false;

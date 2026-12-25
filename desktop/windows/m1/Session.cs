@@ -76,7 +76,7 @@ namespace ProxyPortManager
                 return LocalEmulator && Int32.TryParse((android??"").Split('.')[0],out major) && major>=10;
             }
         }
-        public string mode,check,detail,boot;
+        public string mode,check,detail,boot,vpnIssue;
 #endif
         public string id, name, serial, android, state, proxy;
         public int port;

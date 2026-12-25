@@ -85,7 +85,9 @@ namespace ProxyPortManager
             Directory.Delete(root);
         }
 
-        static void VerifyProfile(Release release)
+        // Only an in-place repair can carry a disabled cleanup request forward.
+        // Return its digest so the installer can check the journal after startup probing.
+        static string VerifyProfile(Release release, bool preserveCleanup=false)
         {
             string dir = Layout.Profile(release);
             Layout.Plain(dir);
@@ -93,11 +95,21 @@ namespace ProxyPortManager
             if (File.Exists(lockFile))
                 using (File.Open(lockFile,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) {}
             var deviceFile = Path.Combine(dir,"devices.json");
-            if (!File.Exists(deviceFile)) return;
+            if (!File.Exists(deviceFile)) return null;
             var state = Package.Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(deviceFile));
             var bindings = (Dictionary<string,object>)state["bindings"];
+            bool pending=false;
             foreach (var row in bindings.Values.Cast<Dictionary<string,object>>())
-                Package.Check((string)row["phase"] == "disconnected","仍有设备等待恢复，请打开当前版本完成断开后再试。");
+            {
+                string phase=(string)row["phase"];
+                if(phase=="disconnected")continue;
+                object enabled;
+                Package.Check(preserveCleanup && Object.Equals(state["version"],1) && phase=="disconnecting" &&
+                    row.TryGetValue("enabled",out enabled) && Object.Equals(enabled,false),
+                    "仍有设备等待恢复，请打开当前版本完成断开后再试。");
+                pending=true;
+            }
+            return pending ? Package.Digest(deviceFile) : null;
         }
 
         static void CheckProgram(Release release)
@@ -244,7 +256,6 @@ namespace ProxyPortManager
             if(!fresh)Package.Check(current!=null,"无法读取本机版本记录，请检查用户数据目录。");
             if (current != null)
             {
-                VerifyProfile(current);
                 if (!install && !rollback) CheckProgram(current);
                 if (!rollback && !migrate)
                 {
@@ -265,6 +276,7 @@ namespace ProxyPortManager
             // Releases before adjustable paths must run from their original directory after a rollback.
             string target=ValidateDestination(rollback ? state.PreviousDirectory??origin : destination??(install?Layout.SuggestedInstall:origin));
             bool moving=!fresh && !Layout.Same(origin,target);
+            string cleanupDigest=current==null ? null : VerifyProfile(current,repair && !moving);
             Release backup=rollback || fresh ? null : repair ? state.Previous : current;
             string backupPath=backup==null?null:repair?state.PreviousDirectory??origin:origin;
             if(moving && backup!=null)CheckProgram(backup);
@@ -310,6 +322,9 @@ namespace ProxyPortManager
                 candidate.ProgramHash = Inventory(code);
                 status("正在启动内核，检查数据库和代理端口…");
                 Probe(code);
+                if(cleanupDigest!=null)
+                    Package.Check(Package.Digest(Path.Combine(data,"devices.json"))==cleanupDigest,
+                        "设备待清理记录发生变化，已取消修复安装。");
                 Package.Check(Inventory(code)==candidate.ProgramHash,"候选程序在检查期间发生变化。");
                 if(moving && backup!=null){
                     var copy=Path.Combine(versions,Layout.Identifier(backup.Id));

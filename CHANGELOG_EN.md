@@ -6,6 +6,11 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+- Repairing a proxy entry on Windows now preserves device bindings, ADB mappings and the Android VPN. Connections may pause briefly during the reload. Entry checks still run, and a successful repair clears stale exit results for affected devices.
+- Fixed detection of idle VPNs on Genymotion. The Android VPN consent prompt now has a 120-second countdown and a cancel button. For an unbound PPM tunnel, open the emulator's VPN settings from the device page.
+- When a virtual DNS query over TCP fails, the Windows VPN gateway retries over HTTPS through the same proxy pool and resolver.
+- Reinstalling the same Windows version in place preserves disabled device records awaiting cleanup. Cleanup resumes when the device comes online. Finish disconnecting devices before upgrading to a different version.
+
 ## [1.7.5] - 2026-12-25
 
 - Updated Vite from 8.3.4 to 8.3.7 to address a development server security issue (GHSA-p4f5-76q4-ffq7). If running from source, update the checkout, run `npm ci` and restart the development server.

@@ -312,7 +312,10 @@ namespace ProxyPortManager
             switch (d.state)
             {
 #if M5
-                case "vpnBusy": return "已有 VPN 或无法确认状态。请先在原应用断开，再刷新设备。";
+                case "vpnBusy":
+                    if(d.vpnIssue=="ppm")return "PPM 整机 VPN 正在运行，但本客户端没有绑定记录。若没有其他客户端在使用，请在模拟器的 VPN 设置中断开 PPM Network Lab，再重新接入。";
+                    if(d.vpnIssue=="active")return "检测到其他 VPN 连接，请先在原应用中断开，再刷新设备。";
+                    return "无法确认 VPN 状态，请在模拟器的网络设置中检查 VPN 后刷新设备。";
                 case "waiting": return "模拟器已启动，正在等待 ADB 连接。";
                 case "adbDisabled": return "请在 BlueStacks「设置 → 高级」开启本机 Android 调试桥，然后刷新设备。";
                 case "unverified": return "无法确认本机 "+d.Platform+" 端口归属，已暂停接入。";

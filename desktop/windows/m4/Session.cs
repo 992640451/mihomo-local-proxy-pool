@@ -158,6 +158,9 @@ namespace ProxyPortManager
             }
             LoadEntries();
             devices = new Android(Local("devices.json"),testing,null,box,root);
+#if M7
+            devices.ConsentChanged=ConsentChanged;
+#endif
 #if M5
             devices.PoolReady=port=>CoreAlive() && EntryTable.Owns(process.Id,port) &&
                 Pools().Any(p=>p.port==port && p.enabled && p.protocol=="Mixed" && p.strategy!=Rotation);
@@ -313,6 +316,10 @@ namespace ProxyPortManager
                     ScanAndReconnect();return;
                 case "queueLight": QueueLight(id,port);return;
                 case "cancelLight": reconnects.Remove(id);view.message="已取消接入，仍会清理原代理。";return;
+                case "vpnSettings":
+                    devices.OpenVpnSettings(id);
+                    view.message="请在模拟器内核对并断开未使用的 PPM Network Lab 连接。";
+                    return;
 #else
                     view.devices=devices.Scan(false); return;
 #endif

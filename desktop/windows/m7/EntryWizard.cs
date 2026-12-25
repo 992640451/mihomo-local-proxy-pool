@@ -119,7 +119,7 @@ namespace ProxyPortManager
             {
                 if(!Form("检查入口证书",Column(Detail(summary),
                     Detail((bool)capture["same"]?"采集地址与当前入口相同，可继续检查证书或取消后重新采集。":"候选入口已就绪。"),
-                    Detail("请断开自由猫和其他 VPN，恢复日常网络后继续。此步只检查 TCP 和 TLS，不发送节点凭据。")),
+                    Detail("请断开电脑上的自由猫和其他 VPN，恢复日常网络。模拟器内的 PPM VPN 可保持连接。此步只检查 TCP 和 TLS，不发送节点凭据。")),
                     ()=>"","检查入口"))return;
                 inspect=await EntryStep(new {action="entryInspect",port,id,ticket},"正在检查路由、TCP 与 TLS…");
                 if(quitting)return;
@@ -135,7 +135,8 @@ namespace ProxyPortManager
                 Detail(protocols+" 验证通过，两次出口地区一致    "+verified["country"]),
                 Detail(pin==null?"证书已通过系统验证。":"仅信任刚才确认的证书指纹。"),
                 Detail("共用此节点的端口    "+String.Join("、",capture["affected"].Values<int>())),
-                Detail("应用会重载整个内核配置，可能短暂影响其他连接。正式节点或端口复测失败时将自动回滚。")),
+                Detail("设备绑定将保留，无需断开模拟器。重载内核配置时，现有连接可能短暂中断。"),
+                Detail("请先结束活动代理会话并关闭已接入的浏览器。正式节点或端口复测失败时将自动回滚。")),
                 ()=>"","应用新入口"))return;
             var applied=await EntryStep(new {action="entryApply",port,id,ticket},"正在重载、复测节点和正式端口…");
             if(quitting)return;

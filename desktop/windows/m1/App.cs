@@ -258,6 +258,9 @@ namespace ProxyPortManager
                     profileLock = new FileStream(Path.Combine(directory,"profile.lock"), FileMode.OpenOrCreate,
                         FileAccess.ReadWrite, FileShare.None);
                 session = new Session(root);
+#if M7
+                session.ConsentChanged=wait=>Dispatcher.BeginInvoke(new Action(()=>ShowConsent(wait)));
+#endif
                 session.Failed += Fail;
                 state = await session.StartAsync(directory, verify);
                 Working(false);
@@ -335,6 +338,7 @@ namespace ProxyPortManager
             }
             quitting = true;
 #if M7
+            if(consent!=null)consent.Cancel();
             StopUpdates();
 #endif
             timer.Stop();

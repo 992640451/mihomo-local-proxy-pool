@@ -8,6 +8,22 @@ using System.Threading;
 
 namespace ProxyPortManager
 {
+    // The UI must be able to cancel while the session worker holds its command lock.
+    internal sealed class VpnConsent
+    {
+        readonly Stopwatch elapsed=Stopwatch.StartNew();
+        const int Seconds=120;
+        int state; // 0 waiting, 1 cancelled, 2 accepted
+        internal int Remaining { get { return Math.Max(0,Seconds-(int)elapsed.Elapsed.TotalSeconds); } }
+        internal void Cancel() { Interlocked.CompareExchange(ref state,1,0); }
+        internal void Check(bool accepted)
+        {
+            if(Remaining==0)throw new UserError("VPN 授权已超时，请关闭模拟器中的授权窗口后重试。");
+            if(Interlocked.CompareExchange(ref state,accepted?2:0,0)==1)
+                throw new UserError("已取消接入。如模拟器仍显示 VPN 授权窗口，请点取消。");
+        }
+    }
+
     internal sealed partial class Android
     {
         const string Vpn="org.localprobe.ppmcompanion";
@@ -17,6 +33,7 @@ namespace ProxyPortManager
         readonly Dictionary<string,IGateway> gateways=new Dictionary<string,IGateway>();
         readonly Dictionary<string,string> reports=new Dictionary<string,string>();
         internal Func<int,bool> PoolReady=port=>false;
+        internal Action<VpnConsent> ConsentChanged=wait=>{};
         internal Func<string,int,int,string,IGateway> OpenGateway=(dir,forward,port,key)=>new Gateway(dir,forward,port,key);
         ITunnelAdb Transport {get {return (ITunnelAdb)adb;}}
         static void CheckState(bool ok,string message) {if(!ok) throw new UserError(message);}
@@ -28,18 +45,32 @@ namespace ProxyPortManager
         }
         bool VpnIdle(Device d)
         {
+            d.vpnIssue=null;
             string dump=adb.Shell(d.serial,"dumpsys vpn_management");
             var types=Regex.Matches(dump,@"Active vpn type:\s*(-?\d+)\b");
-            bool idle=types.Count>0 ? types.Cast<Match>().All(m=>m.Groups[1].Value=="-1") :
-                d.verifiedGenymotion && LegacyVpnIdle(dump,adb.Shell(d.serial,"dumpsys connectivity"));
-            return idle && SessionId(d)=="";
+            if(SessionId(d)!="") d.vpnIssue="ppm";
+            else if(types.Count>0) {
+                if(types.Cast<Match>().Any(m=>m.Groups[1].Value!="-1"))d.vpnIssue="active";
+            }else if(d.verifiedGenymotion){
+                string networks=adb.Shell(d.serial,"dumpsys connectivity");
+                if(!LegacyVpnIdle(dump,networks))
+                    d.vpnIssue=Regex.IsMatch(networks,@"(?m)^  NetworkAgentInfo\{.*?\bnc\{\[\s*Transports: [A-Z0-9_| ]*\bVPN\b")?"active":"unknown";
+            }else d.vpnIssue="unknown";
+            return d.vpnIssue==null;
         }
-        // Genymotion's AOSP dump lists an unprepared VPN as [Legacy VPN]. This
-        // placeholder alone is not proof of idleness: require a complete current
-        // network section and explicit NOT_VPN on every connected network.
+        internal void OpenVpnSettings(string id)
+        {
+            CheckState(!readOnly && !journal.ContainsKey(id),"连接记录已变化，请刷新设备。");
+            var d=adb.Discover().SingleOrDefault(x=>x.id==id && x.state=="device" && x.CanTunnel);
+            CheckState(d!=null && !VpnIdle(d) && d.vpnIssue=="ppm","PPM 通道状态已变化，请刷新设备。");
+            string result=adb.Shell(d.serial,"am start -a android.settings.VPN_SETTINGS");
+            CheckState(!result.Contains("Error") && !result.Contains("Exception"),"请在模拟器的网络设置中打开 VPN。");
+        }
+        // Genymotion can retain the prepared package even after a normal disconnect.
+        // Require no PPM session and explicit NOT_VPN on every current network.
         internal static bool LegacyVpnIdle(string dump,string connectivity)
         {
-            if(!Regex.IsMatch(dump.Trim(),@"\AVPNs:\s*(?:\d+:\s*\[Legacy VPN\]\s*)+\z"))return false;
+            if(!Regex.IsMatch(dump.Trim(),@"\AVPNs:\s*(?:\d+:\s*(?:\[Legacy VPN\]|"+Regex.Escape(Vpn)+@")\s*)+\z"))return false;
             var section=Regex.Match(connectivity,@"(?ms)^Current Networks:\r?\n(?<rows>.*?)(?=^Status for known UIDs:)");
             if(!section.Success)return false;
             // Four-space children are requests/timers, not current network agents.
@@ -106,15 +137,17 @@ namespace ProxyPortManager
             CheckState(Installed(d,false) && VpnIdle(d) && Clear(Current(d)),"已有 VPN、系统代理或配套应用不可用。");
             string result=adb.Shell(d.serial,"am start -n "+Vpn+"/.TunnelControl --es key "+key);
             CheckState(!result.Contains("Error") && !result.Contains("Exception"),"无法启动整机 VPN，请检查配套应用。");
-            var timer=Stopwatch.StartNew();
-            do
-            {
-                string current=SessionId(d);
-                if(current==key.Substring(0,16)) return;
-                CheckState(current=="","其他 VPN 会话已接管设备。");
-                Thread.Sleep(400);
-            }while(timer.ElapsedMilliseconds<60000);
-            throw new UserError("未获得 VPN 授权，请在模拟器中允许连接后重试。");
+            var wait=new VpnConsent();
+            ConsentChanged(wait);
+            try {
+                while(true){
+                    string current=SessionId(d);
+                    CheckState(current=="" || current==key.Substring(0,16),"其他 VPN 会话已接管设备。");
+                    wait.Check(current!="");
+                    if(current!="")return;
+                    Thread.Sleep(400);
+                }
+            }finally{ConsentChanged(null);}
         }
         void Link(Device d,Binding b,string key)
         {
@@ -179,13 +212,22 @@ namespace ProxyPortManager
             var key=Key(b);
             string current=SessionId(d);
             RemoveOwned(d,key);
-            // The companion checks the complete key, including when cancelling
-            // an outstanding permission prompt. Never force-stop an application.
-            if(current==key.Substring(0,16) || (current=="" && Installed(d,false) && b.boot==d.boot))
+            bool pending=current=="" && Installed(d,false) && b.boot==d.boot;
+            if(current==key.Substring(0,16) || (pending && !b.cancelSent))
             {
-                string output=adb.Shell(d.serial,"am start -n "+Vpn+"/.TunnelControl --es key "+key+" --ez stop true");
-                CheckState(!output.Contains("Error") && !output.Contains("Exception"),"无法停止设备 VPN，请重试断开。");
+                // NEW_TASK | MULTIPLE_TASK forces a fresh onCreate even with the
+                // system consent dialog on top. The companion checks the full key.
+                string output=adb.Shell(d.serial,"am start -n "+Vpn+"/.TunnelControl -f 0x18000000 --es key "+key+" --ez stop true");
+                CheckState(!output.Contains("Error") && !output.Contains("Exception") && !output.Contains("Warning"),"无法停止设备 VPN，请重试断开。");
+                if(pending)b.cancelSent=true;
                 for(int i=0;i<20 && SessionId(d)==key.Substring(0,16);i++) Thread.Sleep(200);
+            }
+            if(pending){
+                // The shell returning is not an acknowledgement. Retain the key
+                // until the original activity can no longer receive a late grant.
+                string tasks=adb.Shell(d.serial,"dumpsys activity activities");
+                CheckState(tasks.Contains("ACTIVITY MANAGER ACTIVITIES") && !tasks.Contains(".TunnelControl"),
+                    "请关闭模拟器中的 VPN 授权窗口，客户端会自动完成清理。");
             }
             CheckState(SessionId(d)!=key.Substring(0,16) && Forwards(d,key).Length==0,"设备仍在恢复，请重试断开。");
             journal.Remove(d.id);
@@ -240,6 +282,8 @@ namespace ProxyPortManager
                 d.detail=e is UserError?e.Message:"检查设备通道失败，请确认 ADB 在线。";
             }
         }
+
+        internal void ClearVpnReport(string id) { reports.Remove(id); }
 
         internal string VerifyVpn(string id)
         {

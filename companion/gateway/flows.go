@@ -18,9 +18,10 @@ import (
 )
 
 type gateway struct {
-	dialer proxy.ContextDialer
-	relay  *net.UDPAddr
-	slots  chan struct{}
+	dialer      proxy.ContextDialer
+	relay       *net.UDPAddr
+	slots       chan struct{}
+	dnsFallback func([]byte) []byte
 }
 
 var virtualDNS = netip.MustParseAddrPort("198.18.0.2:53")
@@ -180,12 +181,26 @@ func (g *gateway) dns(device net.Conn) {
 }
 
 func (g *gateway) resolve(query []byte) []byte {
-	c, err := g.connect(virtualDNS)
+	if g.dnsFallback == nil {
+		return g.resolveTCP(query, 10*time.Second, 5*time.Second)
+	}
+	// Some nodes accept the SOCKS handshake but silently drop TCP/53.
+	// Leave enough of Android's query deadline for the same resolver over HTTPS.
+	if reply := g.resolveTCP(query, time.Second, time.Second); reply != nil {
+		return reply
+	}
+	return g.dnsFallback(query[2:])
+}
+
+func (g *gateway) resolveTCP(query []byte, dialTimeout, ioTimeout time.Duration) []byte {
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	defer cancel()
+	c, err := g.dialer.DialContext(ctx, "tcp", "1.1.1.1:53")
 	if err != nil {
 		return nil
 	}
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(5 * time.Second))
+	c.SetDeadline(time.Now().Add(ioTimeout))
 	if _, err = c.Write(query); err != nil {
 		return nil
 	}

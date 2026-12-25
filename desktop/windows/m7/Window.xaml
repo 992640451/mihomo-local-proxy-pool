@@ -182,5 +182,11 @@
   <Border Grid.Row="1" Grid.Column="1" Name="Toast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Margin="22" Padding="16,10">
    <TextBlock Name="Notice" FontSize="13" TextWrapping="Wrap" Text="正在启动本机内核…"/>
   </Border>
+  <Border Grid.Row="1" Grid.Column="1" Name="ConsentPanel" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Margin="22" Padding="16,10">
+   <StackPanel Orientation="Horizontal">
+    <TextBlock Name="ConsentStatus" FontSize="14" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
+    <Button Name="CancelConsent" Content="取消接入" Margin="16,0,0,0" Padding="14,8"/>
+   </StackPanel>
+  </Border>
  </Grid>
 </Window>

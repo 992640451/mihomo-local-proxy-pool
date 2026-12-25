@@ -142,6 +142,11 @@ namespace ProxyPortManager
             MainWindow.Width=Math.Min(SystemParameters.WorkArea.Width,MainWindow.Width);
             MainWindow.Height=Math.Min(SystemParameters.WorkArea.Height,MainWindow.Height);
             InitializeUpdates();
+            consentTimer.Tick+=delegate{UpdateConsent();};
+            Find<Button>("CancelConsent").Click+=delegate{
+                if(consent!=null)consent.Cancel();
+                Find<Button>("CancelConsent").IsEnabled=false;
+            };
             toastTimer.Tick+=delegate{toastTimer.Stop();Find<Border>("Toast").Visibility=Visibility.Collapsed;};
             MainWindow.SizeChanged+=(s,e)=>{
                 if(state!=null && !busy && !modal && !choosingPool && LayoutBand(e.PreviousSize.Width)!=LayoutBand(e.NewSize.Width))Render();
