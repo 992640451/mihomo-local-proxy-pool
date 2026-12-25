@@ -18,6 +18,7 @@ namespace ProxyPortManager
         internal bool vpnBusy,offline,denied,failCheck,failLink,oldApp,installed,changed;
         internal int installs,starts,stops,links;
         internal string active="",boot="boot-a";
+        internal string vpnDump,connectivity="";
         internal Device instance;
         internal Dictionary<int,string> forwards=new Dictionary<int,string>{{50001,"localabstract:ppm.tun.ffffffffffffffff"}};
         internal MockLink worker;
@@ -31,7 +32,8 @@ namespace ProxyPortManager
         public string Shell(string serial,string command)
         {
             if(command=="settings get global http_proxy")return ":0";
-            if(command=="dumpsys vpn_management")return "Active vpn type: "+(vpnBusy||active!=""?"1":"-1");
+            if(command=="dumpsys vpn_management")return vpnDump ?? "Active vpn type: "+(vpnBusy||active!=""?"1":"-1");
+            if(command=="dumpsys connectivity")return connectivity;
             if(command.StartsWith("dumpsys activity service"))return active==""?"":"PPM_TUN="+active.Substring(0,16);
             if(command.StartsWith("pm list packages"))return installed?
                 "package:org.localprobe.ppmcompanion versionCode:"+(oldApp?"1":"2")+"\npackage:org.localprobe.pathcheck versionCode:1":"";
@@ -164,7 +166,44 @@ namespace ProxyPortManager
             check(adb.active=="" && adb.forwards.Count==1 && !adb.worker.Alive);
             Console.WriteLine("PASS M5 VPN conflict, consent failure, APK install/update, handshake failure, redaction, path checks, ADB restart, worker exit, reboot, external takeover, crash, offline cleanup");
             GenymotionChecks(open,adb);
+            LegacyVpnChecks(open,adb);
             BlueStacksChecks(open,adb);
+        }
+        static void LegacyVpnChecks(Func<Android> open,MockMuMu adb)
+        {
+            int assertion=0;
+            Action<bool> check=pass=>{assertion++;if(!pass)throw new InvalidOperationException("Legacy VPN assertion "+assertion);};
+            const string dump="VPNs:\r\n  0: [Legacy VPN]\r\n";
+            const string network="  NetworkAgentInfo{network{100} nc{[ Transports: WIFI Capabilities: INTERNET&NOT_VPN&VALIDATED]}}\r\n";
+            const string connected="Current Networks:\r\n"+network+"Status for known UIDs:\r\n";
+            check(Android.LegacyVpnIdle(dump,connected));
+            check(Android.LegacyVpnIdle(dump,connected.Replace("Status for", "    Requests: LISTEN:1\n      NetworkRequest [ Transports: VPN ]\nStatus for")));
+            check(Android.LegacyVpnIdle(dump+"  10: [Legacy VPN]\r\n",connected+"Network Requests:\n Transports: VPN\n"));
+            foreach(string invalid in new[]{"", "Permission Denial", "VPNs:\n  0: com.example.vpn", dump+"Error: unavailable"})
+                check(!Android.LegacyVpnIdle(invalid,connected));
+            foreach(string invalid in new[]{"", "Permission Denial", "Current Networks:\nStatus for known UIDs:\n",
+                "Current Networks:\n"+network, connected.Replace("WIFI","VPN"), connected.Replace("WIFI","WIFI|VPN"),
+                connected.Replace("NOT_VPN&",""), connected.Replace("NetworkAgentInfo", "UnknownNetwork"),
+                "Current Networks:\n"+network+network.Replace("WIFI","VPN")+"Status for known UIDs:\n"})
+                check(!Android.LegacyVpnIdle(dump,invalid));
+            adb.instance=new Device{id="genymotion:legacy",serial="127.0.0.1:6555",state="device",android="13",verifiedGenymotion=true};
+            adb.vpnDump=dump;adb.connectivity=connected;
+            using(var manager=open())
+            {
+                check(manager.Scan(false).Single().state=="available");
+                adb.connectivity=connected.Replace("WIFI","VPN");
+                check(manager.Scan(false).Single().state=="vpnBusy");
+                ExpectFailure(()=>manager.ConnectVpn("genymotion:legacy",29688));
+                adb.connectivity="Permission Denial";
+                check(manager.Scan(false).Single().state=="vpnBusy");
+                adb.connectivity=connected;adb.active=new string('f',64);
+                check(manager.Scan(false).Single().state=="vpnBusy");
+                adb.active="";adb.instance.verifiedGenymotion=false;
+                adb.instance.verifiedBlueStacks=true;adb.instance.blueInstance="Tiramisu64";
+                check(manager.Scan(false).Single().state=="vpnBusy");
+            }
+            adb.vpnDump=null;adb.connectivity="";adb.instance=null;
+            Console.WriteLine("PASS Genymotion legacy VPN placeholder, active transport, unknown/truncated dump, multi-user and owned-session guards");
         }
         static void BlueStacksChecks(Func<Android> open,MockMuMu adb)
         {

@@ -28,8 +28,32 @@ namespace ProxyPortManager
         }
         bool VpnIdle(Device d)
         {
-            var types=Regex.Matches(adb.Shell(d.serial,"dumpsys vpn_management"),@"Active vpn type:\s*(-?\d+)\b");
-            return types.Count>0 && types.Cast<Match>().All(m=>m.Groups[1].Value=="-1") && SessionId(d)=="";
+            string dump=adb.Shell(d.serial,"dumpsys vpn_management");
+            var types=Regex.Matches(dump,@"Active vpn type:\s*(-?\d+)\b");
+            bool idle=types.Count>0 ? types.Cast<Match>().All(m=>m.Groups[1].Value=="-1") :
+                d.verifiedGenymotion && LegacyVpnIdle(dump,adb.Shell(d.serial,"dumpsys connectivity"));
+            return idle && SessionId(d)=="";
+        }
+        // Genymotion's AOSP dump lists an unprepared VPN as [Legacy VPN]. This
+        // placeholder alone is not proof of idleness: require a complete current
+        // network section and explicit NOT_VPN on every connected network.
+        internal static bool LegacyVpnIdle(string dump,string connectivity)
+        {
+            if(!Regex.IsMatch(dump.Trim(),@"\AVPNs:\s*(?:\d+:\s*\[Legacy VPN\]\s*)+\z"))return false;
+            var section=Regex.Match(connectivity,@"(?ms)^Current Networks:\r?\n(?<rows>.*?)(?=^Status for known UIDs:)");
+            if(!section.Success)return false;
+            // Four-space children are requests/timers, not current network agents.
+            var rows=section.Groups["rows"].Value.Split('\n').Where(line=>!line.StartsWith("    "))
+                .Select(line=>line.Trim()).Where(line=>line!="").ToArray();
+            if(rows.Length==0)return false;
+            foreach(string row in rows)
+            {
+                if(!row.StartsWith("NetworkAgentInfo{") || !row.EndsWith("}"))return false;
+                var caps=Regex.Match(row,@"\bnc\{\[\s*Transports:\s*(?<transport>[A-Z0-9_| ]+)\s+Capabilities:\s*(?<flags>[A-Z0-9_&]+)");
+                if(!caps.Success || Regex.Split(caps.Groups["transport"].Value.Trim(),@"[| ]+").Contains("VPN") ||
+                    !caps.Groups["flags"].Value.Split('&').Contains("NOT_VPN"))return false;
+            }
+            return true;
         }
         bool Installed(Device d,bool probe)
         {
