@@ -156,6 +156,7 @@ namespace ProxyPortManager
                 Require(view.checks.Where(c=>c.name!="订阅刷新").All(c=>c.status=="ok"),"数据或端口检查失败。");
                 return Stop();
             }
+            CleanPreviousEntryDirectories();
             LoadEntries();
             devices = new Android(Local("devices.json"),testing,null,box,root);
 #if M7

@@ -312,6 +312,7 @@ namespace ProxyPortManager
             int port=((IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
             Directory.CreateDirectory(path);
+            bool verified=false;
             try
             {
                 var config=new JObject {
@@ -325,17 +326,25 @@ namespace ProxyPortManager
                     Require(EntryTable.Owns(job.ProcessId,port),"独立验证内核未启动，请检查本地端口。");
                     using(var worker=Process.GetProcessById(job.ProcessId))
                     {
-                        try {return check(job.ProcessId,port);}
-                        finally {job.Dispose();worker.WaitForExit(3000);}
+                        // Acquire the process handle before closing the job. Opening it
+                        // after termination can race with the worker releasing cache.db.
+                        Require(worker.Handle!=IntPtr.Zero,"无法跟踪独立验证内核。");
+                        T result;
+                        bool exited;
+                        try {result=check(job.ProcessId,port);}
+                        finally {job.Dispose();exited=worker.WaitForExit(3000);}
+                        Require(exited,"独立验证内核退出超时，已停止应用。");
+                        verified=true;
+                        return result;
                     }
                 }
             }
             finally
             {
-                Layout.Plain(path);
-                File.Delete(Path.Combine(path,"config.yaml"));
-                foreach(var file in Directory.GetFiles(path)) File.Delete(file);
-                Directory.Delete(path);
+                // Preserve the validation error if cleanup also failed. A cache
+                // lock alone must not turn a completed check into a failure.
+                if(!ReleaseEntryDirectory(path) && verified)
+                    throw new UserError("独立验证的临时配置仍被占用，未应用入口。请稍后重试。");
             }
         }
 

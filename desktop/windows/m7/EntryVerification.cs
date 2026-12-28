@@ -43,7 +43,7 @@ namespace ProxyPortManager
                 adapter.GetPhysicalAddress().GetAddressBytes().Length>0 &&
                 !adapter.Description.ToLowerInvariant().Contains("wintun") &&
                 !adapter.Name.Equals("ziyoumao",StringComparison.OrdinalIgnoreCase),
-                "入口仍通过隧道或非直连网卡。请先断开官方客户端和其他 VPN，再重新验证。");
+                "入口经过隧道或非直连网卡"+(adapter==null?"":"（"+adapter.Name+"）")+"，请恢复原直连网络。");
             return adapter;
         }
 

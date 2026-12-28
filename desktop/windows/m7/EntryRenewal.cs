@@ -66,6 +66,7 @@ namespace ProxyPortManager
                         .Where(t=>t!=null).GroupBy(t=>t.id).Select(g=>g.First()).ToArray();
                 }
                 var changes=new List<PinChange>();
+                UserError unavailable=null;
                 foreach(var target in targets)
                 {
                     try
@@ -73,7 +74,8 @@ namespace ProxyPortManager
                         lock(gate)
                         {
                             if(closed)break;
-                            if(EntryNetwork(DirectInterface(target.ip))!=target.network)continue;
+                            Require(EntryNetwork(DirectInterface(target.ip))==target.network,
+                                "当前网络与保存入口时不同，请恢复原网络。");
                         }
                         var observed=InspectCertificate(target.endpoint,target.ip,true);
                         if(observed==null)continue;
@@ -82,8 +84,8 @@ namespace ProxyPortManager
                             if(closed)break;
                             var pools=Pools();
                             var pool=pools.SingleOrDefault(p=>p.port==target.port);
-                            if(!target.Matches(PinTarget(pool,target.id,pools),Files.Now) ||
-                                EntryNetwork(DirectInterface(target.ip))!=target.network)continue;
+                            if(!target.Matches(PinTarget(pool,target.id,pools),Files.Now))continue;
+                            Require(EntryNetwork(DirectInterface(target.ip))==target.network,"检测期间网络已变化。");
                             var saved=confirmedEntries[target.id];
                             var history=PinHistory.Read(saved);
                             if(history.Observe(target.previous,observed.pin,observed.spki))
@@ -95,8 +97,11 @@ namespace ProxyPortManager
                             changes.Add(target);
                         }
                     }
-                    catch(UserError) { /* No direct route or certificate. Keep the saved pin. */ }
+                    catch(UserError error){unavailable=error;}
                 }
+                // Keep background polling quiet. A user-initiated test needs the
+                // reason the certificate could not be checked on this route.
+                if(port!=0 && changes.Count==0 && unavailable!=null)throw unavailable;
                 return changes.ToArray();
             });
         }
@@ -131,6 +136,7 @@ namespace ProxyPortManager
                     bool applied=false;
                     bool smart=false;
                     PinHistory history=null;
+                    string stage="核对节点和连接状态";
                     try
                     {
                         var pools=Pools();
@@ -138,6 +144,7 @@ namespace ProxyPortManager
                         var target=PinTarget(pool,change.id,pools);
                         Require(change.Matches(target,Files.Now),"证书提示已过期或入口已变化，请重新检查。");
                         RequireIdleForRenewal();
+                        stage="检查网络和入口证书";
                         Require(EntryNetwork(DirectInterface(target.ip))==target.network,"网络已变化，请重新检查。");
                         var live=InspectCertificate(target.endpoint,target.ip,true);
                         history=PinHistory.Read(confirmedEntries[target.id]);
@@ -146,22 +153,28 @@ namespace ProxyPortManager
                         var draft=new EntryDraft{id=target.id,ip=target.ip,scope=target.scope,network=target.network,
                             smartRegion=smart?history.smartRegion:null,
                             pin=live.pin,spki=live.spki,affected=target.affected,revision=target.revision};
+                        stage="独立验证入口和出口";
                         draft.country=VerifyIsolated(draft,raw[target.id],pool);
+                        stage="重载并复测正式端口";
                         if(!smart)RequireIdleForRenewal();
                         Require(EntryNetwork(DirectInterface(target.ip))==target.network,"验证期间网络已改变。");
                         ApplyEntry(draft,pool);
                         applied=true;
                     }
-                    catch
+                    catch(Exception problem)
                     {
                         JObject saved;
                         if(history!=null && confirmedEntries.TryGetValue(change.id,out saved) &&
-                            (string)saved["pin"]==change.previous && history.Record(change.pin,change.spki,"更新未完成",Files.Now))
+                            (string)saved["pin"]==change.previous && history.Record(change.pin,change.spki,stage+"失败",Files.Now))
                         {
                             try {SaveHistory(change.id,saved,history);}
                             catch { /* Preserve the original verification or rollback error. */ }
                         }
-                        throw;
+                        if(problem is UserError)throw;
+                        // Keep exception text (potentially containing routes or credentials) private.
+                        string reason=problem is UnauthorizedAccessException?"文件访问被拒绝":
+                            problem is System.IO.IOException?"读写或连接中断":"操作异常";
+                        throw new UserError(stage+"失败，"+reason+"。");
                     }
                     finally {LogOperation(smart?"entrySmartRenew":approvedPin==null?"entryAutoRenew":"entryRenew",applied);}
                 }

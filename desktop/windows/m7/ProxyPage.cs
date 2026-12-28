@@ -286,7 +286,7 @@ namespace ProxyPortManager
             Drop(choose,Option("HTTP",()=>CopyUri(p,false)),Option("SOCKS5",()=>CopyUri(p,true)));
             var probe=ActionButton("测试连接","Pulse",async()=>{
                 await Send(new{action="probe",p.port});
-                if(state!=null && !String.IsNullOrEmpty(state.error))await CheckPortPin(p.port);
+                if(state!=null && !String.IsNullOrEmpty(state.error))await CheckPortPin(p.port,afterProbe:true);
             });probe.IsEnabled=valid;probe.Margin=new Thickness(8,0,4,0);
             var more=ActionButton("","DotsThree",delegate{},false,true);more.ToolTip="更多操作";
             var verifyExit=Option("验证出口分布（8 次）",()=>Distribution(p));verifyExit.IsEnabled=valid;

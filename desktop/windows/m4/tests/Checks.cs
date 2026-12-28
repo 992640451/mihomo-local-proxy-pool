@@ -366,6 +366,49 @@ namespace ProxyPortManager
             Console.WriteLine("PASS pinned entry renewal: saved address, scope, network, previous pin and expiry");
         }
 
+        void EntryCleanupChecks(JObject sample)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            FileStream held=null;
+            string scratch=null;
+            var existing=Directory.GetDirectories(profile,"entry-*");
+            Func<int,int,bool> holdCache=(pid,port)=>{
+                scratch=Directory.GetDirectories(profile,"entry-*").Except(existing).Single();
+                held=File.Open(Path.Combine(scratch,"cache.db"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
+                return true;
+            };
+            try
+            {
+                check(WithEntryCore(sample,holdCache));
+                check(!File.Exists(Path.Combine(scratch,"config.yaml")) && File.Exists(Path.Combine(scratch,"cache.db")));
+            }
+            finally {if(held!=null)held.Dispose();}
+            CleanPreviousEntryDirectories();
+            check(!Directory.Exists(scratch));
+            try
+            {
+                WithEntryCore<bool>(sample,(pid,port)=>{
+                    holdCache(pid,port);
+                    throw new UserError("模拟出口验证失败");
+                });
+                check(false);
+            }
+            catch(UserError error){check(error.Message=="模拟出口验证失败");}
+            finally {if(held!=null)held.Dispose();}
+            CleanPreviousEntryDirectories();
+            check(!Directory.Exists(scratch));
+            string config=Path.Combine(scratch,"config.yaml");
+            Directory.CreateDirectory(scratch);
+            Files.Save(config,new {name="unrelated"});
+            CleanPreviousEntryDirectories();
+            check(File.Exists(config));
+            using(var locked=File.Open(config,FileMode.Open,FileAccess.Read,FileShare.Read))
+                check(!ReleaseEntryDirectory(scratch));
+            File.Delete(config);
+            Directory.Delete(scratch);
+            Console.WriteLine("PASS entry cleanup: cache lock, deferred startup cleanup, original error, unrelated data and locked credentials");
+        }
+
         void EntryRepairChecks(string provider,string id)
         {
             EntryCaptureChecks();
@@ -422,6 +465,7 @@ namespace ProxyPortManager
                 return EntryTable.Owns(pid,port) && CheckCaptureListener(pid,port);
             }));
             check(EntryTable.Read(-1,-2,new int[0],closedPort)=="waiting");
+            EntryCleanupChecks(sample);
             check(Directory.GetDirectories(profile,"entry-*").Length==folders.Length);
             Console.WriteLine("PASS capture readiness: occupied, unpaired, linked, disconnected, and isolated core cleanup");
             string before=CurrentAddress(id);

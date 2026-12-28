@@ -13,6 +13,8 @@ namespace ProxyPortManager
         readonly Dictionary<string,Session.PinChange> pendingPins=new Dictionary<string,Session.PinChange>();
         readonly Dictionary<string,long> dismissedPins=new Dictionary<string,long>();
         long nextPinCheck;
+        long pinRetryDue;
+        bool retryingPins;
         int pinSettingsVersion;
         bool checkingPins;
 
@@ -24,8 +26,10 @@ namespace ProxyPortManager
         async void PollEntryPins()
         {
             if(verify || session==null || checkingPins)return;
-            if(Files.Now<nextPinCheck){ShowPendingPin();return;}
+            if(Files.Now<nextPinCheck && (pinRetryDue==0 || Files.Now<pinRetryDue)){ShowPendingPin();return;}
             checkingPins=true;
+            retryingPins=pinRetryDue!=0;
+            pinRetryDue=0;
             var owner=session;
             int settingsVersion=pinSettingsVersion;
             try
@@ -55,7 +59,7 @@ namespace ProxyPortManager
                 ShowPendingPin();
             }
             catch { /* Ignore a failed background check. Manual repair stays available. */ }
-            finally {checkingPins=false;nextPinCheck=settingsVersion==pinSettingsVersion?Files.Now+300000:0;}
+            finally {checkingPins=false;retryingPins=false;nextPinCheck=settingsVersion==pinSettingsVersion?Files.Now+300000:0;}
         }
 
         async void ShowPendingPin()
@@ -66,13 +70,22 @@ namespace ProxyPortManager
             if(change!=null)await ConfirmPinChange(change);
         }
 
-        async Task<bool> CheckPortPin(int port)
+        async Task<bool> CheckPortPin(int port,bool afterProbe=false)
         {
             if(verify || busy || quitting || session==null)return false;
             Working(true,true);
             Session.PinChange[] changes;
             try {changes=await session.FindPinChangesAsync(port);}
-            catch {return false;}
+            catch(Exception error)
+            {
+                if(afterProbe && !quitting)
+                {
+                    string reason=error is UserError?error.Message:"请检查本机网络和入口记录。";
+                    Notice(port+" 连接失败，入口证书检查暂停。"+reason,true);
+                    pinRetryDue=Files.Now+30000;
+                }
+                return false;
+            }
             finally {Working(false);if(quitting)Finish();}
             if(quitting)return false;
             bool handled=false;
@@ -125,7 +138,13 @@ namespace ProxyPortManager
             if(quitting || state==null)return;
             Render();
             if(error==null)Notice(change.port+(automatic?" 已自动更新证书":" 证书已更新")+"，出口复测通过。");
-            else if(background)Notice(change.port+" 自动更新未完成。"+error,true);
+            else if(background || automatic)
+            {
+                // A failed interactive test may coincide with a rotation. Retry
+                // once soon, then return to normal polling without a modal dialog.
+                if(!retryingPins)pinRetryDue=Files.Now+30000;
+                Notice(change.port+" 自动更新未完成。"+error+" 将在下次检测时自动重试。",true);
+            }
             else
             {
                 modal=true;
