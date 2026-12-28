@@ -1,0 +1,4 @@
+**
+!patches/1.7.6/apply.mjs
+!patches/1.7.6/check.mjs
+!server/browser/roxyClient.mjs

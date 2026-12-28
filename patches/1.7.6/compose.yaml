@@ -1,0 +1,13 @@
+services:
+  proxy-port-manager:
+    image: proxy-port-manager:1.7.6-local
+    build:
+      context: .
+      dockerfile: patches/1.7.6/Dockerfile
+    volumes:
+      - type: bind
+        source: ${PPM_ZIYOUMAO_DB:?Set PPM_ZIYOUMAO_DB to the desktop database.sqlite file}
+        target: /imports/ziyoumao/database.sqlite
+        read_only: true
+        bind:
+          create_host_path: false
