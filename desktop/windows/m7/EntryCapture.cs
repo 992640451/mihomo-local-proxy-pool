@@ -19,15 +19,32 @@ namespace ProxyPortManager
         sealed class ClientSelection
         {
             internal int core,client,listener;
-            internal string profileId;
+            internal string profileId,mode;
         }
 
-        static bool SelectedNode(JObject row,string accountId,string name)
+        static string SelectedNode(JObject row,string accountId,string mode)
         {
-            if(row==null || AccountKey((string)row["url"],true)!=accountId)return false;
+            Require(row!=null && AccountKey((string)row["url"],true)==accountId,
+                "自由猫当前订阅与目标节点不一致，请切换到对应订阅。");
+            Require(mode!="direct","自由猫正在使用直连模式，请切换至规则或全局模式。");
             var map=Files.Parse((string)row["selected_map"]??"{}");
-            string group=(string)row["current_group_name"];
-            return !String.IsNullOrEmpty(group) && Comparable((string)map[group]??"")==Comparable(name);
+            // The client remembers the last open tab even across mode changes.
+            string group=mode=="global"?"GLOBAL":(string)row["current_group_name"];
+            if(mode=="rule" && (group=="GLOBAL" || String.IsNullOrEmpty(group)))
+            {
+                var groups=map.Properties().Where(p=>p.Name!="GLOBAL").ToArray();
+                Require(groups.Length==1,"请在自由猫中打开目标节点所在的规则分组。");
+                group=groups[0].Name;
+            }
+            var seen=new HashSet<string>();
+            while(!String.IsNullOrEmpty(group) && seen.Add(group))
+            {
+                string selected=(string)map[group];
+                if(String.IsNullOrWhiteSpace(selected))break;
+                if(map.Property(selected)==null)return selected;
+                group=selected;
+            }
+            throw new UserError("无法确认自由猫所选节点，请在当前模式下直接选择目标节点。");
         }
 
         static ClientSelection SelectedClient(string accountId,string name)
@@ -37,13 +54,15 @@ namespace ProxyPortManager
             var value=Files.Read(Path.Combine(Path.GetDirectoryName(file),"shared_preferences.json"))["flutter.config"];
             var config=value as JObject ?? Files.Parse((string)value);
             var c=new ClientSelection{core=SingleProcess("ziyoumaoCore"),client=SingleProcess("ziyoumao"),
-                listener=(int?)config.SelectToken("patchClashConfig.mixed-port")??0,profileId=(string)config["currentProfileId"]};
+                listener=(int?)config.SelectToken("patchClashConfig.mixed-port")??0,profileId=(string)config["currentProfileId"],
+                mode=((string)config.SelectToken("patchClashConfig.mode")??"").ToLowerInvariant()};
             Require(c.core>0 && c.client>0 && c.listener>0 && c.listener<=65535,
                 "请只运行一个自由猫客户端，并开启本地混合代理端口。");
             using(var db=new Database(file))
             {
                 var row=db.One("SELECT url,current_group_name,selected_map FROM profiles WHERE cast(id AS TEXT)=?",c.profileId);
-                Require(SelectedNode(row,accountId,name),"客户端订阅或当前分组不匹配，请选中并连接 "+name+"。");
+                string selected=SelectedNode(row,accountId,c.mode);
+                Require(Comparable(selected)==Comparable(name),"自由猫当前选择了 "+selected+"。请切换到 "+name+"。");
             }
             return c;
         }
@@ -73,19 +92,34 @@ namespace ProxyPortManager
             return found;
         }
 
-        static HashSet<string> NewEntryAddresses(Dictionary<string,string> before,Dictionary<string,string> connected)
+        static HashSet<string> RequestAddresses(Dictionary<string,string> before,Dictionary<string,string> connected,
+            Dictionary<string,string> responding,Dictionary<string,string> closed)
         {
-            return new HashSet<string>(connected.Where(pair=>!before.ContainsKey(pair.Key)).Select(pair=>pair.Value));
+            // Match the full socket tuple before deduplicating by address. Other
+            // traffic can keep using the very same IP after our tunnel closes.
+            var addresses=new HashSet<string>();
+            foreach(var pair in connected)
+                if(!before.ContainsKey(pair.Key) && responding.ContainsKey(pair.Key) && !closed.ContainsKey(pair.Key))
+                    addresses.Add(pair.Value);
+            return addresses;
         }
 
-        // Sample while the authenticated tunnel is open. Polling during the dial
-        // can include losing parallel connections or miss a fast 204 entirely.
-        static HashSet<string> CaptureRound(ClientSelection client,int port)
+        internal const int MaxCaptureAttempts=10;
+
+        // Some entries stall while others answer in well under a second.
+        // Reserve two full timeouts for slower links within the same time budget.
+        static int CaptureTimeout(int attempt)
+        {
+            return attempt<=MaxCaptureAttempts-2?2500:6500;
+        }
+
+        static HashSet<string> CaptureRound(ClientSelection client,int port,int timeoutMs)
         {
             var target=new Uri(HealthUrl);
             var before=LiveEntries(client,port);
+            Dictionary<string,string> connected,responding;
             using(var socket=new TcpClient(AddressFamily.InterNetwork))
-            using(var timeout=new Timer(_=>socket.Close(),null,6500,Timeout.Infinite))
+            using(var timeout=new Timer(_=>socket.Close(),null,timeoutMs,Timeout.Infinite))
             {
                 try
                 {
@@ -95,11 +129,12 @@ namespace ProxyPortManager
                     using(var tls=new SslStream(stream,false))
                     {
                         tls.AuthenticateAsClient(target.Host);
-                        var connected=LiveEntries(client,port);
-                        var request=Encoding.ASCII.GetBytes("GET "+target.PathAndQuery+" HTTP/1.1\r\nHost: "+target.Host+"\r\nConnection: close\r\n\r\n");
+                        connected=LiveEntries(client,port);
+                        // Keep the tunnel open until we take the second snapshot.
+                        var request=Encoding.ASCII.GetBytes("GET "+target.PathAndQuery+" HTTP/1.1\r\nHost: "+target.Host+"\r\nConnection: keep-alive\r\n\r\n");
                         tls.Write(request,0,request.Length);
                         if(!HttpStatus(tls,"204"))return null;
-                        return NewEntryAddresses(before,connected);
+                        responding=LiveEntries(client,port);
                     }
                 }
                 catch(IOException){return null;}
@@ -108,6 +143,9 @@ namespace ProxyPortManager
                 catch(ObjectDisposedException){return null;}
                 catch(InvalidDataException){return null;}
             }
+            // Allow the local core to process our close before reading the table.
+            Thread.Sleep(100);
+            return RequestAddresses(before,connected,responding,LiveEntries(client,port));
         }
 
         // A client speed test can open other connections on the same port.
@@ -120,30 +158,37 @@ namespace ProxyPortManager
 
         static string UniqueEntry(IList<HashSet<string>> rounds,int port)
         {
-            Require(rounds.Count>=2,"官方客户端未能完成两次 HTTPS 连通测试，请检查节点或网络后重试。");
+            Require(rounds.Count>=2,"自由猫仅完成 "+rounds.Count+" 次 HTTPS 测试，需要至少两次 HTTPS 测试成功。请检查节点连通性后重试。");
             var winners=RepeatedEntries(rounds);
             if(winners.Length==1)return winners[0];
             int observed=rounds.Count(r=>r.Count>0);
-            Require(observed>0,rounds.Count+" 次 HTTPS 测试成功，但自由猫在节点端口 "+port+" 没有新建公网 IPv4 连接。请确认测试流量经过所选节点，并核对两端订阅是否一致。");
+            Require(observed>0,rounds.Count+" 次 HTTPS 测试成功，但未能在节点端口 "+port+" 匹配到随测试建立和关闭的公网 IPv4 连接。请核对分组和订阅后重试。");
             Require(observed>=2,"仅有 1 次测试检测到节点端口 "+port+" 的新连接。请保持自由猫连接，重新采集。");
             Require(!rounds.Any(r=>r.Count>1),"自由猫在同一轮测试中连接了多个入口，可能正在测速或并发连接。请等待测速结束后重试。");
             throw new UserError("各次测试检测到的入口地址不同，未能确认唯一入口。节点可能轮换入口，请重新采集。");
+        }
+
+        static bool CaptureComplete(int attempts,IList<HashSet<string>> rounds)
+        {
+            if(RepeatedEntries(rounds).Length>0)return true;
+            // Keep trying after early timeouts while two confirmations are possible.
+            if(rounds.Count>=3 && rounds.All(r=>r.Count==0))return true;
+            int remaining=MaxCaptureAttempts-attempts;
+            return remaining<=0 || (remaining==1 && !rounds.Any(r=>r.Count==1));
         }
 
         static string CaptureAddress(string accountId,string name,int port)
         {
             var c=SelectedClient(accountId,name);
             var rounds=new List<HashSet<string>>();
-            for(int i=0;i<5;i++)
+            for(int attempt=1;;attempt++)
             {
-                var hits=CaptureRound(c,port);
+                var hits=CaptureRound(c,port,CaptureTimeout(attempt));
                 if(hits!=null)rounds.Add(hits);
                 var current=SelectedClient(accountId,name);
                 Require(c.core==current.core && c.client==current.client && c.listener==current.listener &&
-                    c.profileId==current.profileId,"采集期间客户端发生切换，请重试。");
-                if(RepeatedEntries(rounds).Length>0)break;
-                // Extend only if HTTPS works and we saw potential entries.
-                if(i>=2 && (rounds.Count<2 || rounds.All(r=>r.Count==0)))break;
+                    c.profileId==current.profileId && c.mode==current.mode,"采集期间客户端或代理模式发生切换，请重试。");
+                if(CaptureComplete(attempt,rounds))break;
             }
             return UniqueEntry(rounds,port);
         }

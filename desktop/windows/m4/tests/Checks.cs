@@ -159,8 +159,22 @@ namespace ProxyPortManager
             var before=new Dictionary<string,string>{{"1:20252:192.0.2.2","192.0.2.2"}};
             var connected=new Dictionary<string,string>(before) {
                 {"2:20252:192.0.2.1","192.0.2.1"},{"3:20252:192.0.2.1","192.0.2.1"}};
-            check(NewEntryAddresses(before,connected).SetEquals(a));
-            check(NewEntryAddresses(connected,connected).Count==0);
+            check(RequestAddresses(before,connected,connected,before).SetEquals(a));
+            check(RequestAddresses(connected,connected,connected,before).Count==0);
+            var mixed=new Dictionary<string,string>(connected){{"4:20252:192.0.2.2","192.0.2.2"}};
+            var background=new Dictionary<string,string>(before) {
+                {"3:20252:192.0.2.1","192.0.2.1"},{"4:20252:192.0.2.2","192.0.2.2"}};
+            check(RequestAddresses(before,mixed,mixed,background).SetEquals(a));
+            check(RequestAddresses(before,mixed,connected,before).SetEquals(a));
+            check(RequestAddresses(before,mixed,mixed,before).SetEquals(both));
+            check(RequestAddresses(before,mixed,mixed,mixed).Count==0);
+            check(!CaptureComplete(3,new[]{a}) && !CaptureComplete(4,new[]{a,both}));
+            check(!CaptureComplete(5,new[]{a}) && !CaptureComplete(9,new[]{a}));
+            check(CaptureComplete(9,new[]{both,empty}) && CaptureComplete(10,new[]{a,b}));
+            check(CaptureComplete(3,new[]{empty,empty,empty}));
+            check(CaptureTimeout(1)==2500 && CaptureTimeout(9)==6500 && CaptureTimeout(10)==6500);
+            check(Enumerable.Range(1,MaxCaptureAttempts).Sum(attempt=>CaptureTimeout(attempt))<=33000);
+            check(CaptureComplete(2,new[]{a,a}) && CaptureComplete(4,new[]{a,both,a}));
             check(UniqueEntry(new[]{a,both,b,b},20252)=="192.0.2.2");
             check(UniqueEntry(new[]{both,both,a,b,a},20252)=="192.0.2.1");
             check(UniqueEntry(new[]{empty,a,a},20252)=="192.0.2.1");
@@ -188,8 +202,19 @@ namespace ProxyPortManager
             check(!ValidEntryIp("127.0.0.1") && !ValidEntryIp("192.168.0.2"));
             var url="https://frontsubapi.miaowuppaa.com/api/v1/client/subscribe?token=fixture";
             var row=JObject.FromObject(new {url,current_group_name="Group",selected_map="{\"Group\":\"Test-2\"}"});
-            check(SelectedNode(row,accounts[provider],"Test-2"));
-            check(!SelectedNode(row,"unknown","Test-2") && !SelectedNode(row,accounts[provider],"Test-1"));
+            check(SelectedNode(row,accounts[provider],"rule")=="Test-2");
+            try {SelectedNode(row,"unknown","rule");check(false);}catch(UserError){}
+            row["selected_map"]="{\"Group\":\"GG\",\"GLOBAL\":\"GC\"}";
+            check(SelectedNode(row,accounts[provider],"global")=="GC");
+            row["current_group_name"]="GLOBAL";
+            check(SelectedNode(row,accounts[provider],"rule")=="GG");
+            try {SelectedNode(row,accounts[provider],"direct");check(false);}catch(UserError){}
+            row["selected_map"]="{\"Group\":\"GG\",\"Other\":\"GC\",\"GLOBAL\":\"Group\"}";
+            check(SelectedNode(row,accounts[provider],"global")=="GG");
+            try {SelectedNode(row,accounts[provider],"rule");check(false);}catch(UserError){}
+            row["selected_map"]="{\"Group\":\"GLOBAL\",\"GLOBAL\":\"Group\"}";
+            try {SelectedNode(row,accounts[provider],"global");check(false);}catch(UserError){}
+            Console.WriteLine("PASS entry selection: mode, stale tab, nested groups, direct, ambiguous and cyclic selections");
             var sample=(JObject)raw[id].DeepClone();
             check(!CanConfirmPin(sample,true));
             sample["skip-cert-verify"]=true;

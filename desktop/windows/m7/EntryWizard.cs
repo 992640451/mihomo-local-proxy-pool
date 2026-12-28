@@ -52,7 +52,7 @@ namespace ProxyPortManager
             var cancel=Btn("取消",()=>dialog.DialogResult=false);
             cancel.IsCancel=true;
             var content=Column(Title("连接自由猫 · "+port),Detail("请在自由猫中选择以下节点，并打开连接开关。"),
-                Title(name),status,Detail("采集通常需要 2 次 HTTPS 请求，最多 5 次。请保持所选节点不变，等待自由猫测速结束后再开始。"),
+                Title(name),status,Detail("采集通常需要 2 次 HTTPS 请求，最多 "+Session.MaxCaptureAttempts+" 次，网络较慢时约需 35 秒。请保持节点和代理模式不变。"),
                 Row(cancel,next));
             dialog.Content=new Border{Padding=new Thickness(24),Child=content};
             ApplyTheme(dialog);
@@ -109,7 +109,8 @@ namespace ProxyPortManager
             do
             {
                 if(record==null && !WaitForClient(port,name,()=>session.ToolAsync(readiness)))return;
-                capture=await EntryStep(new {action="entryCapture",port,id,record},"正在确认节点归属与入口地址…");
+                capture=await EntryStep(new {action="entryCapture",port,id,record},
+                    record==null?"正在采集入口，超时会自动重试，请保持自由猫连接…":"正在核对已验证的入口…");
             }while(record==null && capture==null && !quitting);
             if(capture==null)return;
             string ticket=(string)capture["ticket"];
