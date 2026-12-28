@@ -17,7 +17,7 @@ namespace ProxyPortManager
 
         static string PinKey(Session.PinChange change)
         {
-            return change.id+"|"+change.ip+"|"+change.pin;
+            return change.scope+"|"+change.network+"|"+change.ip+"|"+change.pin;
         }
 
         async void PollEntryPins()
@@ -30,12 +30,18 @@ namespace ProxyPortManager
             {
                 var changes=await owner.FindPinChangesAsync(0);
                 if(owner!=session || quitting)return;
+                foreach(var known in changes.Where(c=>c.trust!=Session.PinTrust.Unknown))
+                {
+                    if(busy || modal || choosingPool || scanningDevices)break;
+                    await ApplyPinChange(known,true);
+                    if(owner!=session || quitting)return;
+                }
                 foreach(string key in dismissedPins.Where(p=>p.Value<=Files.Now).Select(p=>p.Key).ToArray())
                     dismissedPins.Remove(key);
                 bool notify=false;
                 var previous=new HashSet<string>(pendingPins.Values.Select(PinKey));
                 pendingPins.Clear();
-                foreach(var change in changes)
+                foreach(var change in changes.Where(c=>c.trust==Session.PinTrust.Unknown))
                 {
                     if(dismissedPins.ContainsKey(PinKey(change)))continue;
                     pendingPins[change.id]=change;
@@ -62,12 +68,20 @@ namespace ProxyPortManager
         {
             if(verify || busy || quitting || session==null)return false;
             Working(true,true);
-            Session.PinChange change;
-            try {change=(await session.FindPinChangesAsync(port)).FirstOrDefault();}
+            Session.PinChange[] changes;
+            try {changes=await session.FindPinChangesAsync(port);}
             catch {return false;}
             finally {Working(false);if(quitting)Finish();}
-            if(change==null || quitting)return false;
-            return await ConfirmPinChange(change);
+            if(quitting)return false;
+            bool handled=false;
+            foreach(var change in changes.OrderBy(c=>c.trust==Session.PinTrust.Unknown))
+            {
+                if(quitting || session==null)break;
+                if(change.trust==Session.PinTrust.Unknown)return await ConfirmPinChange(change) || handled;
+                await ApplyPinChange(change,false);
+                handled=true;
+            }
+            return handled;
         }
 
         static TextBox FingerprintBox(string value)
@@ -82,31 +96,71 @@ namespace ProxyPortManager
             dismissedPins[PinKey(change)]=Files.Now+3600000;
             if(!Form("入口证书已变化",Column(
                 Detail(change.name+"   ·   "+change.ip+":"+change.endpoint["port"]),
-                Detail("入口地址未变。请通过可信渠道核对新指纹，无法确认时请取消。"),
+                Detail("证书和公钥均未信任。请通过可信渠道核对新指纹，无法确认时请取消。"),
                 Detail("上次信任的 SHA-256"),FingerprintBox(change.previous),
                 Detail("新证书 SHA-256"),FingerprintBox(change.pin),
-                Detail("确认后仅信任此指纹，将使用节点凭据验证出口，再更新并复测端口。验证失败保留原配置。"),
+                Detail("新公钥 SPKI SHA-256"),FingerprintBox(change.spki),
+                Detail("确认后将使用节点凭据验证出口并复测。通过后，同一入口再次使用此证书或公钥时将自动验证更新。"),
                 Detail("涉及端口 "+String.Join("、",change.affected)+"。重载可能短暂影响连接。")),
                 ()=>"","信任并自动修复"))return false;
 
+            await ApplyPinChange(change,false);
+            return true;
+        }
+
+        async Task ApplyPinChange(Session.PinChange change,bool background)
+        {
+            pendingPins.Remove(change.id);
+            bool automatic=change.trust!=Session.PinTrust.Unknown;
             Working(true,true);
             Notice("正在核对证书、验证出口并复测正式端口…");
             string error=null;
-            try {await session.RenewPinAsync(change,change.pin);}
+            try {await session.RenewPinAsync(change,automatic?null:change.pin);}
             catch(Exception ex){error=ex is UserError?ex.Message:"证书更新未完成，请检查网络和本地配置。";}
             finally {Working(false);}
-            if(quitting){Finish();return true;}
+            if(quitting){Finish();return;}
             await Send(new {action="snapshot"},true);
-            if(quitting || state==null)return true;
+            if(quitting || state==null)return;
             Render();
-            if(error==null)Notice(change.port+" 证书已更新，出口复测通过。");
+            if(error==null)Notice(change.port+(automatic?" 已自动更新证书":" 证书已更新")+"，出口复测通过。");
+            else if(background)Notice(change.port+" 自动更新未完成。"+error,true);
             else
             {
                 modal=true;
                 try {MessageBox.Show(MainWindow,error,"入口证书更新",MessageBoxButton.OK,MessageBoxImage.Warning);}
                 finally {modal=false;}
             }
-            return true;
+        }
+
+        async void ShowPinHistory(int port)
+        {
+            if(busy || quitting || session==null)return;
+            Working(true,true);
+            Dictionary<string,Session.PinEvent[]> history;
+            try {history=await session.PinHistoryAsync(port);}
+            catch {Notice("无法读取证书历史，请检查本地配置。",true);return;}
+            finally {Working(false);if(quitting)Finish();}
+            if(quitting)return;
+            if(history.Count==0){Notice(port+" 当前入口尚无证书记录。");return;}
+            var nodes=new ComboBox{ItemsSource=history.Keys.ToArray(),SelectedIndex=0};
+            var events=new ListBox{Height=192,FontSize=13};
+            var cert=FingerprintBox("");
+            var key=FingerprintBox("");
+            events.SelectionChanged+=delegate{
+                var selected=events.SelectedItem as Session.PinEvent;
+                cert.Text=selected==null?"":selected.pin;
+                key.Text=selected==null?"":selected.spki??"旧版未记录公钥";
+            };
+            events.DisplayMemberPath="Label";
+            Action refresh=()=>{
+                events.ItemsSource=history[(string)nodes.SelectedItem];
+                events.SelectedIndex=0;
+            };
+            nodes.SelectionChanged+=delegate{refresh();};
+            refresh();
+            Form("证书变化历史 · "+port,Column(nodes,
+                Detail("按本地时间显示当前入口最近 100 条记录。仅发现变更不会授予信任。"),
+                events,Detail("证书 SHA-256"),cert,Detail("公钥 SPKI SHA-256"),key),()=>"","关闭");
         }
     }
 }

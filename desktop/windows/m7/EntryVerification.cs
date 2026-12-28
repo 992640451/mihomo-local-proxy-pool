@@ -55,15 +55,30 @@ namespace ProxyPortManager
         }
 
         // Never send authentication material during certificate discovery.
-        // A rejected certificate is recorded only for explicit, scoped fingerprint approval.
-        static string InspectTls(JObject node,string ip)
+        sealed class CertificateIdentity
         {
-            return InspectCertificate(node,ip,false);
+            internal readonly string pin,spki;
+
+            internal CertificateIdentity(byte[] der)
+            {
+                // Include algorithm and parameters (e.g. the EC curve), not just key bits.
+                var certificate=Org.BouncyCastle.Asn1.X509.X509CertificateStructure.GetInstance(der);
+                using(var hash=SHA256.Create())
+                {
+                    pin=Digest(hash,der);
+                    spki=Digest(hash,certificate.SubjectPublicKeyInfo.GetDerEncoded());
+                }
+            }
+
+            static string Digest(SHA256 hash,byte[] data)
+            {
+                return BitConverter.ToString(hash.ComputeHash(data)).Replace("-","").ToLowerInvariant();
+            }
         }
 
-        static string InspectCertificate(JObject node,string ip,bool alwaysFingerprint)
+        static CertificateIdentity InspectCertificate(JObject node,string ip,bool alwaysFingerprint)
         {
-            string fingerprint=null;
+            CertificateIdentity fingerprint=null;
             string stage="TCP 连接";
             using(var socket=new TcpClient(AddressFamily.InterNetwork))
             using(var timer=new Timer(_=>socket.Close(),null,6500,Timeout.Infinite))
@@ -74,9 +89,7 @@ namespace ProxyPortManager
                     stage="TLS 握手";
                     using(var stream=new SslStream(socket.GetStream(),false,(sender,cert,chain,errors)=>{
                         if(!alwaysFingerprint && errors==SslPolicyErrors.None)return true;
-                        if(cert!=null)
-                            using(var hash=SHA256.Create())
-                                fingerprint=BitConverter.ToString(hash.ComputeHash(cert.GetRawCertData())).Replace("-","").ToLowerInvariant();
+                        if(cert!=null)fingerprint=new CertificateIdentity(cert.GetRawCertData());
                         return false;
                     }))
                         stream.AuthenticateAsClient((string)node["sni"]);

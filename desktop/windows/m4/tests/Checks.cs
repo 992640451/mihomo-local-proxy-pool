@@ -229,6 +229,75 @@ namespace ProxyPortManager
             Console.WriteLine("PASS entry exit verification: bounded transport retry, listener, certificate and region failures");
         }
 
+        static CertificateIdentity TestCertificate(System.Security.Cryptography.RSA key,string name)
+        {
+            var request=new System.Security.Cryptography.X509Certificates.CertificateRequest(
+                "CN="+name,key,System.Security.Cryptography.HashAlgorithmName.SHA256,
+                System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+            using(var cert=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1)))
+                return new CertificateIdentity(cert.RawData);
+        }
+
+        void PinHistoryChecks(EntryDraft draft)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            CertificateIdentity first,reissued,unknown;
+            using(var key=new System.Security.Cryptography.RSACng(2048))
+            {
+                first=TestCertificate(key,"first.invalid");
+                reissued=TestCertificate(key,"second.invalid");
+            }
+            using(var key=new System.Security.Cryptography.RSACng(2048))
+                unknown=TestCertificate(key,"other.invalid");
+            check(first.pin!=reissued.pin && first.spki==reissued.spki && first.spki!=unknown.spki);
+            var legacy=draft.Route();
+            legacy["pin"]=first.pin;
+            var history=PinHistory.Read(legacy);
+            check(history.Match(first.pin,first.spki)==PinTrust.Certificate);
+            check(history.Match(reissued.pin,reissued.spki)==PinTrust.Unknown);
+            check(history.Observe(first.pin,unknown.pin,unknown.spki));
+            check(!history.Observe(first.pin,unknown.pin,unknown.spki));
+            check(history.Match(unknown.pin,unknown.spki)==PinTrust.Unknown);
+            check(history.Observe(first.pin,first.pin,first.spki));
+            check(!history.Observe(first.pin,first.pin,first.spki));
+            check(history.Observe(first.pin,unknown.pin,unknown.spki));
+            check(history.Observe(first.pin,first.pin,first.spki));
+            check(history.events.Last().result=="恢复原证书");
+            check(history.Match(reissued.pin,reissued.spki)==PinTrust.PublicKey);
+            var change=new PinChange{previous=first.pin,pin=reissued.pin,spki=reissued.spki};
+            AuthorizeRenewal(history,change,null,reissued);
+            Action<string,CertificateIdentity> refuse=(approval,live)=>{
+                try {AuthorizeRenewal(history,change,approval,live);check(false);}catch(UserError){}
+            };
+            refuse(null,first);
+            refuse(reissued.pin,unknown);
+            history.Commit(reissued.pin,reissued.spki,Files.Now);
+            change.previous=reissued.pin;
+            change.pin=first.pin;
+            change.spki=first.spki;
+            AuthorizeRenewal(history,change,null,first);
+            change.pin=unknown.pin;
+            change.spki=unknown.spki;
+            change.trust=PinTrust.Certificate;
+            refuse(null,unknown);
+            refuse(first.pin,unknown);
+            AuthorizeRenewal(history,change,unknown.pin,unknown);
+            for(int i=0;i<110;i++)history.Record(unknown.pin,unknown.spki,"event "+i,Files.Now);
+            legacy["pinHistory"]=JObject.FromObject(history);
+            history=PinHistory.Read(Files.Parse(Files.Json(legacy)));
+            check(history.events.Count==100 && history.events.Last().Label.Contains("event 109"));
+            check(history.Match(unknown.pin,unknown.spki)==PinTrust.Unknown);
+            check(history.Match(first.pin,first.spki)==PinTrust.Certificate);
+            check(history.Match(reissued.pin,reissued.spki)==PinTrust.Certificate);
+            foreach(string field in new[]{"ip","network","scope"})
+            {
+                var changed=(JObject)legacy.DeepClone();
+                changed[field]="changed";
+                check(!SameEntry(changed,draft));
+            }
+            Console.WriteLine("PASS certificate history: legacy bootstrap, same SPKI, returning pin, unknown key, stale approval, scoped history");
+        }
+
         void PinRenewalChecks(string provider,string id,EntryDraft draft)
         {
             Action<bool> check=NativeChecks.Assert;
@@ -295,6 +364,7 @@ namespace ProxyPortManager
             var draft=new EntryDraft{id=id,ip="192.0.2.1",scope=EntryScope(accounts[provider],id),
                 pin=pin,network=EntryNetwork(adapter),country="BR"};
             PinRenewalChecks(provider,id,draft);
+            PinHistoryChecks(draft);
             draftEntry=draft;
             draft.revision="initial";
             check(RequireDraft(draft.ticket,id,draft.scope,"initial")==draft);
@@ -327,11 +397,21 @@ namespace ProxyPortManager
             try {CommitEntry(draft,Reload,()=>{throw new UserError("模拟端口失败");},rollback);check(false);}
             catch(UserError e){check(e.Message.Contains("已回滚"));}
             check(CurrentAddress(id)==before && restored==1 && !File.Exists(OverrideFile));
+            draft.spki=new string('b',64);
             CommitEntry(draft,Reload,()=>check(File.ReadAllText(Config).Contains(pin)),rollback);
             string encrypted=File.ReadAllText(OverrideFile);
-            check(!encrypted.Contains(pin) && !encrypted.Contains(draft.ip));
+            check(!encrypted.Contains(pin) && !encrypted.Contains(draft.spki) && !encrypted.Contains(draft.ip));
             LoadNodes();
             check(CurrentAddress(id)==draft.ip && (string)raw[id]["server"]==before);
+            check(DraftTrust(draft)==PinTrust.Certificate);
+            draft.pin=new string('c',64);
+            check(DraftTrust(draft)==PinTrust.PublicKey);
+            draft.spki=new string('d',64);
+            check(DraftTrust(draft)==PinTrust.Unknown);
+            try {CommitEntry(draft,Reload,()=>{throw new UserError("模拟复测失败");},Reload);check(false);}
+            catch(UserError e){check(e.Message.Contains("已回滚"));}
+            LoadNodes();
+            check(DraftTrust(draft)==PinTrust.Unknown && File.ReadAllText(OverrideFile)==encrypted);
             draft.ip="192.0.2.2";
             try {CommitEntry(draft,()=>{throw new IOException();},()=>check(false),rollback);check(false);}
             catch(UserError e){check(e.Message.Contains("已回滚"));}

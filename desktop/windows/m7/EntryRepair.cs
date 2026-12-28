@@ -11,7 +11,7 @@ namespace ProxyPortManager
         {
             internal string ticket=SecretBox.Token();
             internal long expires=Files.Now+600000;
-            internal string id,ip,scope,revision,pin,network,country;
+            internal string id,ip,scope,revision,pin,spki,network,country;
             internal int[] affected;
             internal bool captured,inspected;
             internal JObject Route()
@@ -129,21 +129,25 @@ namespace ProxyPortManager
                 current.inspected=false;
                 current.country=null;
                 current.network=network;
-                current.pin=InspectTls(source,current.ip);
-                Require(current.pin==null || CanConfirmPin(source,current.captured),
+                var certificate=InspectCertificate(source,current.ip,false);
+                current.pin=certificate==null?null:certificate.pin;
+                current.spki=certificate==null?null:certificate.spki;
+                bool trusted=AllowsPin(source) && DraftTrust(current)!=PinTrust.Unknown;
+                Require(current.pin==null || trusted || CanConfirmPin(source,current.captured),
                     "证书不受信任。仅允许对原订阅已开启兼容且刚从官方客户端采集的入口确认指纹。");
                 current.inspected=true;
                 JObject previous;
                 bool pinChanged=current.pin!=null && confirmedEntries.TryGetValue(id,out previous) &&
                     (string)previous["ip"]==current.ip && !String.IsNullOrEmpty((string)previous["pin"]) &&
                     (string)previous["pin"]!=current.pin;
-                return new {current.pin,pinChanged};
+                return new {current.pin,current.spki,pinChanged,trusted};
             }
             Require(current.inspected && current.network==network,"网络已变化，请重新检查。");
             if(action=="entryVerify")
             {
                 current.country=null;
-                Require(current.pin==null || ((bool?)input["confirmPin"]==true && CanConfirmPin(source,current.captured)),
+                Require(current.pin==null || (AllowsPin(source) && DraftTrust(current)!=PinTrust.Unknown) ||
+                    ((bool?)input["confirmPin"]==true && CanConfirmPin(source,current.captured)),
                     "请先确认当前入口的证书指纹。");
                 current.country=VerifyIsolated(current,source,pool);
                 return new {current.country};

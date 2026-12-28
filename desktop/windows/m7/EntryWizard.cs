@@ -127,13 +127,15 @@ namespace ProxyPortManager
                 if(quitting)return;
             }while(inspect==null);
             var pin=(string)inspect["pin"];
+            bool needsApproval=pin!=null && !(bool)inspect["trusted"];
             string warning=(bool)inspect["pinChanged"]?"入口地址未变，但证书指纹与上次保存的不一致。\n":"";
-            if(pin!=null && !Confirm(warning+"入口证书未通过系统信任校验，无法排除冒用风险。\n\n"+summary+
-                "\n证书指纹 SHA-256\n"+pin+"\n\n该订阅允许兼容连接。请核对来源和指纹，确认后仅使用此证书验证当前节点。证书变化将停止连接。\n\n是否信任此指纹并继续？"))return;
+            if(needsApproval && !Confirm(warning+"入口证书未通过系统信任校验，无法排除冒用风险。\n\n"+summary+
+                "\n证书指纹 SHA-256\n"+pin+"\n公钥 SPKI SHA-256\n"+inspect["spki"]+
+                "\n\n请核对来源和指纹。验证应用后，同一入口再次使用该证书或公钥时将自动复测并更新。\n\n是否信任并继续？"))return;
             JObject verified;
             do
             {
-                verified=await EntryStep(new {action="entryVerify",port,id,ticket,confirmPin=pin!=null},
+                verified=await EntryStep(new {action="entryVerify",port,id,ticket,confirmPin=needsApproval},
                     "正在用独立内核核对两次 HTTPS 出口…");
                 if(quitting)return;
                 if(verified==null && !Confirm("入口已采集，出口验证未通过，原配置未改动。\n\n"+
@@ -142,7 +144,7 @@ namespace ProxyPortManager
             string protocols=pool.protocol=="Mixed"?"HTTP 和 SOCKS5":pool.protocol;
             if(!Form("应用入口 · "+port,Column(Detail(summary),
                 Detail(protocols+" 验证通过，两次出口地区一致    "+verified["country"]),
-                Detail(pin==null?"证书已通过系统验证。":"仅信任刚才确认的证书指纹。"),
+                Detail(pin==null?"证书已通过系统验证。":"本次连接已限定为已核对的证书指纹。"),
                 Detail("共用此节点的端口    "+String.Join("、",capture["affected"].Values<int>())),
                 Detail("设备绑定将保留，无需断开模拟器。重载内核配置时，现有连接可能短暂中断。"),
                 Detail("请先结束活动代理会话并关闭已接入的浏览器。正式节点或端口复测失败时将自动回滚。")),

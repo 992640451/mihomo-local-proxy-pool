@@ -14,7 +14,8 @@ namespace ProxyPortManager
         {
             internal int port;
             internal int[] affected;
-            internal string id,name,ip,scope,network,revision,previous,pin;
+            internal string id,name,ip,scope,network,revision,previous,pin,spki;
+            internal PinTrust trust;
             internal JObject endpoint;
             internal long expires;
 
@@ -70,10 +71,25 @@ namespace ProxyPortManager
                             if(EntryNetwork(DirectInterface(target.ip))!=target.network)continue;
                         }
                         var observed=InspectCertificate(target.endpoint,target.ip,true);
-                        if(observed==null || observed==target.previous)continue;
-                        target.pin=observed;
-                        target.expires=Files.Now+600000;
-                        changes.Add(target);
+                        if(observed==null)continue;
+                        lock(gate)
+                        {
+                            if(closed)break;
+                            var pools=Pools();
+                            var pool=pools.SingleOrDefault(p=>p.port==target.port);
+                            target.expires=Files.Now+600000;
+                            if(!target.Matches(PinTarget(pool,target.id,pools),Files.Now) ||
+                                EntryNetwork(DirectInterface(target.ip))!=target.network)continue;
+                            var saved=confirmedEntries[target.id];
+                            var history=PinHistory.Read(saved);
+                            if(history.Observe(target.previous,observed.pin,observed.spki))
+                                SaveHistory(target.id,saved,history);
+                            if(observed.pin==target.previous)continue;
+                            target.pin=observed.pin;
+                            target.spki=observed.spki;
+                            target.trust=history.Match(target.pin,target.spki);
+                            changes.Add(target);
+                        }
                     }
                     catch(UserError) { /* No direct route or certificate. Keep the saved pin. */ }
                 }
@@ -91,6 +107,16 @@ namespace ProxyPortManager
                 "有活动连接或无法确认空闲状态。请结束代理会话后再点「修复入口」，无需重新采集。");
         }
 
+        // A null approval requests automatic renewal. Never trust a classification
+        // cached by the UI. Re-read the scoped journal and recheck both hashes.
+        static void AuthorizeRenewal(PinHistory history,PinChange change,string approvedPin,CertificateIdentity live)
+        {
+            Require(live!=null && live.pin!=change.previous && live.pin==change.pin && live.spki==change.spki,
+                "证书再次变化，已停止更新。请重新检查。");
+            Require(approvedPin==null ? history.Match(live.pin,live.spki)!=PinTrust.Unknown : approvedPin==live.pin,
+                "请先核对并确认新证书和公钥指纹。");
+        }
+
         internal Task RenewPinAsync(PinChange change,string approvedPin)
         {
             return Task.Run(()=>{
@@ -98,27 +124,38 @@ namespace ProxyPortManager
                 {
                     Require(!closed,"请重新打开桌面版。");
                     bool applied=false;
+                    PinHistory history=null;
                     try
                     {
                         var pools=Pools();
                         var pool=pools.SingleOrDefault(p=>p.port==change.port);
                         var target=PinTarget(pool,change.id,pools);
                         Require(change.Matches(target,Files.Now),"证书提示已过期或入口已变化，请重新检查。");
-                        Require(!String.IsNullOrEmpty(approvedPin) && approvedPin==change.pin && approvedPin!=target.previous,
-                            "请先核对并确认新证书指纹。");
                         RequireIdleForRenewal();
-                        Require(EntryNetwork(DirectInterface(target.ip))==target.network &&
-                            InspectCertificate(target.endpoint,target.ip,true)==approvedPin,
-                            "网络或证书再次变化，已停止更新。请重新检查。");
+                        Require(EntryNetwork(DirectInterface(target.ip))==target.network,"网络已变化，请重新检查。");
+                        var live=InspectCertificate(target.endpoint,target.ip,true);
+                        history=PinHistory.Read(confirmedEntries[target.id]);
+                        AuthorizeRenewal(history,change,approvedPin,live);
                         var draft=new EntryDraft{id=target.id,ip=target.ip,scope=target.scope,network=target.network,
-                            pin=approvedPin,affected=target.affected,revision=target.revision};
+                            pin=live.pin,spki=live.spki,affected=target.affected,revision=target.revision};
                         draft.country=VerifyIsolated(draft,raw[target.id],pool);
                         RequireIdleForRenewal();
                         Require(EntryNetwork(DirectInterface(target.ip))==target.network,"验证期间网络已改变。");
                         ApplyEntry(draft,pool);
                         applied=true;
                     }
-                    finally {LogOperation("entryRenew",applied);}
+                    catch
+                    {
+                        JObject saved;
+                        if(history!=null && confirmedEntries.TryGetValue(change.id,out saved) &&
+                            (string)saved["pin"]==change.previous && history.Record(change.pin,change.spki,"更新未完成",Files.Now))
+                        {
+                            try {SaveHistory(change.id,saved,history);}
+                            catch { /* Preserve the original verification or rollback error. */ }
+                        }
+                        throw;
+                    }
+                    finally {LogOperation(approvedPin==null?"entryAutoRenew":"entryRenew",applied);}
                 }
             });
         }

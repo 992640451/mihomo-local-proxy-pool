@@ -9,8 +9,7 @@ namespace ProxyPortManager
 {
     internal sealed partial class Session
     {
-        // Imported migration data is immutable. Only a verified live commit can replace
-        // the encrypted overrides file. A crash before that point reopens the old route.
+        // History may change independently. Only a verified live commit changes the route.
         readonly Dictionary<string,JObject> confirmedEntries=new Dictionary<string,JObject>();
         string OverrideFile {get{return Local("entry-overrides.json");}}
         JObject overrides;
@@ -69,20 +68,33 @@ namespace ProxyPortManager
             return ValidEntryIp(ip)?String.Join(".",ip.Split('.').Take(2))+".*.*":"订阅域名";
         }
 
+        void SaveRoute(string id,JObject route)
+        {
+            Require(!overrideReadError,"无法读取修复记录，已保留原文件。");
+            var next=(JObject)overrides.DeepClone();
+            next[id]=route;
+            Files.Save(OverrideFile,new {@protected=box.Seal(Files.Json(new {version=1,routes=next}))});
+            overrides=next;
+            confirmedEntries[id]=route;
+        }
+
         void CommitEntry(EntryDraft draft,Action reload,Action check,Action rollback)
         {
             JObject previous;
             confirmedEntries.TryGetValue(draft.id,out previous);
-            var next=(JObject)overrides.DeepClone();
             var route=draft.Route();
-            next[draft.id]=route;
             confirmedEntries[draft.id]=route;
             try
             {
                 reload();
                 check();
-                Files.Save(OverrideFile,new {@protected=box.Seal(Files.Json(new {version=1,routes=next}))});
-                overrides=next;
+                if(!String.IsNullOrEmpty(draft.pin))
+                {
+                    var history=PinHistory.Read(SameEntry(previous,draft)?previous:null);
+                    history.Commit(draft.pin,draft.spki,(long)route["verifiedAt"]);
+                    route["pinHistory"]=JObject.FromObject(history);
+                }
+                SaveRoute(draft.id,route);
             }
             catch(Exception problem)
             {
