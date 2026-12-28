@@ -6,6 +6,14 @@ Public versions follow semantic versioning. This file records user-facing behavi
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-12-29
+
+- Fixed local subscription discovery when the desktop client stores a rotating IPv4 address instead of the provider hostname. Downloads still use the fixed HTTPS host. Manual upload validation is unchanged.
+- Subscription lists now show the saved name, including “自由猫”, without replacing it with a generic label.
+- Removed an unnecessary module ID from Roxy custom proxy settings.
+- Normalized line endings in entry observation scripts to prevent verification failures on Windows.
+- Docker and portable builds support direct upgrades from 1.4.1 through 1.7.6. This release does not include a separate Windows desktop installer or .ppm update.
+
 ## [1.7.6] - 2026-12-25
 
 - Repairing a proxy entry on Windows now preserves device bindings, ADB mappings and the Android VPN. Connections may pause briefly during the reload. Entry checks still run, and a successful repair clears stale exit results for affected devices.

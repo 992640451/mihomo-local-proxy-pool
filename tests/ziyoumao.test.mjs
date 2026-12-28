@@ -11,7 +11,7 @@ import { createMutationGate } from '../server/recovery/mutationGate.mjs'
 import { registerZiyoumaoRoutes } from '../server/routes/ziyoumao.mjs'
 import { SubscriptionStore } from '../server/subscriptions/store.mjs'
 import { SubscriptionService } from '../server/subscriptions/service.mjs'
-import { clashAddress } from '../server/subscriptions/ziyoumao.mjs'
+import { clashAddress, loadZiyoumaoProfiles } from '../server/subscriptions/ziyoumao.mjs'
 import { containerDatabase, findZiyoumaoDatabase } from '../server/subscriptions/ziyoumaoPaths.mjs'
 import { isZiyoumaoAddress } from '../shared/ziyoumao.js'
 import { ensureEmbeddedCore } from '../server/embeddedCore.mjs'
@@ -54,6 +54,39 @@ async function makeDatabase(t) {
   db.close()
   return { file, root }
 }
+
+test('only local profiles can map rotating public IPv4 aliases to the pinned HTTPS host', async t => {
+  const { file } = await makeDatabase(t)
+  const token = 'a'.repeat(32)
+  const alias = url(token).replace('frontsubapi.miaowuppaa.com', '8.8.8.8')
+  const db = new DatabaseSync(file)
+  try {
+    const insert = db.prepare('INSERT INTO profiles(url) VALUES (?)')
+    for (const value of [
+      alias, alias.replace('8.8.8.8', '127.0.0.1'), alias.replace('https', 'http'),
+      alias + '&token=b', alias.replace('8.8.8.8', 'example.org'), alias.replace('8.8.8.8', '8.8.8.8:8443'),
+      alias.replace('subscribe', 'other'), alias.slice(0, -1),
+    ]) insert.run(value)
+  } finally { db.close() }
+  const manual = await loadZiyoumaoProfiles(await readFile(file))
+  const local = await loadZiyoumaoProfiles(null, () => file)
+  assert.equal(manual.length, 2)
+  assert.deepEqual(local.map(p => p.url), [...manual.map(p => p.url), url(token) + '&flag=clash'])
+})
+
+test('subscription names survive updates and reads without exposing the address', async t => {
+  const store = new SubscriptionStore({ masterKey: 'subscription-name-test-only' })
+  t.after(() => store.close())
+  const service = new SubscriptionService({ store })
+  const id = store.insertSubscription({ name: '第三方代理软件', sourceType: 'url', url: url('syntheticA') })
+  for (const name of ['自由猫', '另一名称']) {
+    assert.equal((await service.update(id, { name })).name, name)
+    const [listed] = service.list()
+    assert.equal(listed.name, name)
+    assert(!listed.url.includes('syntheticA'))
+  }
+  await assert.rejects(service.update(id, { name: '   ' }), /订阅名称不能为空/)
+})
 
 test('per-user discovery, custom paths, opt out and missing installations', async t => {
   const { file, root } = await makeDatabase(t)

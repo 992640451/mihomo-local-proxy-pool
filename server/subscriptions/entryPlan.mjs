@@ -70,9 +70,12 @@ export function buildPlan(definitions, ports, settings) {
   if (!targets.length) issue ||= '请先绑定代理或选择要监控的节点。'
   if (issue) return { nodes, targets, issue }
   const body = JSON.stringify(targets.map(n => [n.match, n.interval])).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
-  const revision = hash(comparable.toString().replace(/\r/g, '') + addGroups.toString().replace(/\r/g, '') +
+  // Function source inherits the checkout's line endings. Emit one consistent script.
+  const compareSource = comparable.toString().replace(/\r/g, '')
+  const groupsSource = addGroups.toString().replace(/\r/g, '')
+  const revision = hash(compareSource + groupsSource +
     JSON.stringify(targets.map(n => [n.id, n.match, n.port, n.interval]))).slice(0, 10)
-  const script = ['// PPM entry observation v1 · ' + revision, comparable.toString(), addGroups.toString(),
+  const script = ['// PPM entry observation v1 · ' + revision, compareSource, groupsSource,
     'const main = (config) => addGroups(config, ' + body + ', "PPM-' + revision + '-");', ''].join('\n')
   return { nodes, targets, script, revision, digest: scriptHash(script) }
 }

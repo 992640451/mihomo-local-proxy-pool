@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { isIPv4 } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { isZiyoumaoAddress, ziyoumaoDatabaseLimit } from '../../shared/ziyoumao.js'
+import { isZiyoumaoAddress, ziyoumaoDatabaseLimit, ziyoumaoSubscriptionHost } from '../../shared/ziyoumao.js'
+import { isEntryAddress } from './entrySource.mjs'
 import { findZiyoumaoDatabase } from './ziyoumaoPaths.mjs'
 import { blockedIpv4 } from './fetcher.mjs'
 
@@ -37,14 +38,29 @@ export function clashAddress(raw) {
   return url.href
 }
 
-function readProfiles(filename) {
+// Only the installed client's local DB can supply a rotating IPv4 alias.
+// Build a new address at the pinned provider origin; never contact the IP.
+function localProfileAddress(raw) {
+  if (!URL.canParse(raw)) return null
+  const u = new URL(raw)
+  if (u.protocol !== 'https:' || u.port || u.username || u.password || u.hash
+      || !isEntryAddress(u.hostname) || u.pathname !== '/api/v1/client/subscribe'
+      || u.searchParams.size !== 1) return null
+  const token = u.searchParams.get('token')
+  if (!/^[a-zA-Z0-9_-]{32}$/.test(token || '')) return null
+  const pinned = new URL(u.pathname, 'https://' + ziyoumaoSubscriptionHost)
+  pinned.searchParams.set('token', token)
+  return clashAddress(pinned.href)
+}
+
+function readProfiles(filename, local = false) {
   const db = new DatabaseSync(filename, { readOnly: true })
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON')
     if (!db.prepare("SELECT 1 FROM pragma_table_list WHERE schema='main' AND name='profiles' AND type='table'").get()) return []
     const rows = db.prepare("SELECT id, substr(label,1,100) AS label, url FROM profiles WHERE typeof(url)='text' AND length(url) BETWEEN 1 AND 4096 LIMIT 64").all()
     return rows.flatMap(({ id, label, url }) => {
-      const address = clashAddress(url)
+      const address = clashAddress(url) || (local && localProfileAddress(url))
       if (!address) return []
       const name = String(label || '').trim()
       const safeName = name && !/https?:|token|@|自由猫|freecat|ziyoumao|[A-Za-z0-9_-]{24}/i.test(name) ? name.slice(0, 60) : '第三方代理软件'
@@ -58,7 +74,7 @@ export async function loadZiyoumaoProfiles(bytes, locate = findZiyoumaoDatabase)
     const file = locate()
     if (!file) throw new Error('未检测到第三方代理软件数据库，请选择本机的 database.sqlite。')
     if ((await stat(file)).size > ziyoumaoDatabaseLimit) throw new Error('数据库超过 4 MB。')
-    return readProfiles(file)
+    return readProfiles(file, true)
   }
   if (bytes.length > ziyoumaoDatabaseLimit || bytes.subarray(0, 16).toString() !== 'SQLite format 3\0') {
     throw new Error('请选择第三方代理软件的 database.sqlite 文件。')
