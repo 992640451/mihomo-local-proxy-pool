@@ -163,6 +163,10 @@ namespace ProxyPortManager
                     ContextMenuStrip = menu, Visible = true, Text = "Proxy Port Manager"
                 };
                 tray.DoubleClick += delegate { Restore(); };
+#if M7
+                tray.BalloonTipClicked += delegate { if(pendingPins.Count>0) Restore(); };
+                MainWindow.Activated += delegate { Dispatcher.BeginInvoke(new Action(ShowPendingPin)); };
+#endif
                 timer.Tick += delegate { Poll(); };
                 timer.Start();
                 SystemEvents.PowerModeChanged += PowerChanged;
@@ -198,6 +202,8 @@ namespace ProxyPortManager
 #endif
 #if M7
             if(scanningDevices)return;
+            PollEntryPins();
+            if(busy || modal || quitting)return;
             bool refresh=MainWindow.IsVisible && RefreshDue();
 #endif
             if (resumeDue || state.bindings > 0 || (page == 3 && MainWindow.IsVisible))

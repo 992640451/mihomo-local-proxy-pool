@@ -204,6 +204,12 @@ namespace ProxyPortManager
                 return japan;
             },"HTTP","JP");
             NativeChecks.Assert(result==japan && attempts==2);
+            attempts=0;
+            result=CheckedExitResponse(()=>{
+                if(++attempts==1)throw new System.Net.Sockets.SocketException();
+                return japan;
+            },"HTTP","ZZ");
+            NativeChecks.Assert(result==japan && attempts==2);
             Action<Func<JObject>,int> reject=(query,limit)=>{
                 attempts=0;
                 try {CheckedExitResponse(()=>{attempts++;return query();},"SOCKS5","JP");NativeChecks.Assert(false);}
@@ -214,7 +220,48 @@ namespace ProxyPortManager
             reject(()=>{throw new System.Security.Authentication.AuthenticationException();},1);
             reject(()=>new JObject{{"country_code","US"}},1);
             reject(()=>new JObject(),1);
+            attempts=0;
+            RequireHealthyEntry(()=>++attempts==2?100:-1);
+            NativeChecks.Assert(attempts==2);
+            attempts=0;
+            try {RequireHealthyEntry(()=>{attempts++;return -1;});NativeChecks.Assert(false);}
+            catch(UserError){NativeChecks.Assert(attempts==3);}
             Console.WriteLine("PASS entry exit verification: bounded transport retry, listener, certificate and region failures");
+        }
+
+        void PinRenewalChecks(string provider,string id,EntryDraft draft)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            var pool=new Pool{port=29600,ids=new[]{id},protocol="Mixed",enabled=true,strategy="select"};
+            var pools=new[]{pool};
+            var original=raw[id];
+            var node=raw[id]=(JObject)original.DeepClone();
+            try
+            {
+                check(PinTarget(pool,id,pools)==null);
+                node["skip-cert-verify"]=true;
+                check(PinTarget(pool,id,pools)==null);
+                var saved=confirmedEntries[id]=draft.Route();
+                saved["scope"]=EntryScope(accounts[provider],id);
+                var target=PinTarget(pool,id,pools);
+                check(target!=null && target.affected.SequenceEqual(new[]{29600}) && target.endpoint["password"]==null);
+                target.expires=Files.Now+600000;
+                check(target.Matches(PinTarget(pool,id,pools),Files.Now));
+                check(!target.Matches(PinTarget(pool,id,pools),target.expires));
+                foreach(string field in new[]{"ip","pin","network","scope"})
+                {
+                    var previous=(string)saved[field];
+                    saved[field]=field=="ip"?"192.0.2.3":"changed";
+                    check(!target.Matches(PinTarget(pool,id,pools),Files.Now));
+                    saved[field]=previous;
+                }
+                node["sni"]="changed.invalid";
+                check(PinTarget(pool,id,pools)==null);
+                pool.enabled=false;
+                check(PinTarget(pool,id,pools)==null);
+            }
+            finally {raw[id]=original;confirmedEntries.Remove(id);}
+            Console.WriteLine("PASS pinned entry renewal: saved address, scope, network, previous pin and expiry");
         }
 
         void EntryRepairChecks(string provider,string id)
@@ -247,6 +294,7 @@ namespace ProxyPortManager
                 .First(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up);
             var draft=new EntryDraft{id=id,ip="192.0.2.1",scope=EntryScope(accounts[provider],id),
                 pin=pin,network=EntryNetwork(adapter),country="BR"};
+            PinRenewalChecks(provider,id,draft);
             draftEntry=draft;
             draft.revision="initial";
             check(RequireDraft(draft.ticket,id,draft.scope,"initial")==draft);

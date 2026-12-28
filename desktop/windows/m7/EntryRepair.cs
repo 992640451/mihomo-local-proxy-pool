@@ -24,7 +24,12 @@ namespace ProxyPortManager
 
         static bool CanConfirmPin(JObject node,bool captured)
         {
-            return captured && (bool?)node["skip-cert-verify"]==true && String.IsNullOrEmpty((string)node["fingerprint"]);
+            return captured && AllowsPin(node);
+        }
+
+        static bool AllowsPin(JObject node)
+        {
+            return (bool?)node["skip-cert-verify"]==true && String.IsNullOrEmpty((string)node["fingerprint"]);
         }
 
         string RepairRevision(Pool pool,string id)

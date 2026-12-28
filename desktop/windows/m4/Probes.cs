@@ -85,7 +85,7 @@ namespace ProxyPortManager
             }
             else Require(HttpTunnel(stream,"ipwho.is"),"代理连接失败。");
         }
-        JObject Probe(int port)
+        JObject Probe(int port,bool retryTransport=false)
         {
             var p=Pools().FirstOrDefault(x=>x.port==port);
             Require(p!=null && p.enabled && (p.strategy!=Rotation || p.session=="active"),"请启用代理池并开始会话。");
@@ -97,7 +97,16 @@ namespace ProxyPortManager
 #if M6
             Require(CanProbe(p) && CoreAlive() && EntryTable.Owns(process.Id,port),"端口不可用。");
             JObject result;
-            try {result=QueryExit(port,p.protocol=="SOCKS5");}
+            try
+            {
+#if M7
+                // Keep distribution samples independent. Only the interactive
+                // connectivity check retries an interrupted transport.
+                if(retryTransport)result=CheckExit(process.Id,port,p.protocol=="SOCKS5","ZZ");
+                else
+#endif
+                    result=QueryExit(port,p.protocol=="SOCKS5");
+            }
             catch(Exception error)
             {
                 RecordObservation("port",port.ToString(),-1,null);

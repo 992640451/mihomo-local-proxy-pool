@@ -22,6 +22,7 @@ namespace ProxyPortManager
             {"finishHealth","批量检测结果"},{"scheduledHealth","定时检测结果"},{"healthSettings","更新检测参数"},
             {"exportDiagnostics","生成诊断报告"},{"export","生成加密备份"},{"plan","预检恢复包"},{"apply","恢复配置"},
 #if M7
+            {"entryRenew","确认入口证书并复测"},
             {"entryCapture","采集选定节点入口"},{"entryInspect","检查入口连接与证书"},
             {"entryVerify","独立验证入口"},{"entryApply","应用入口并复测"},{"entryRollback","恢复原入口"},
             {"queueLight","安排清理后接入"},{"cancelLight","取消接入"},{"appearance","修改外观"},

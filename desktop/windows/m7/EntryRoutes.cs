@@ -99,6 +99,18 @@ namespace ProxyPortManager
             }
         }
 
+        static void RequireHealthyEntry(Func<int> measure)
+        {
+            // The listener may be ready while the first outbound dial after
+            // reload still fails. Always test the same node, never a sibling.
+            for(int attempt=0;attempt<3;attempt++)
+            {
+                if(attempt>0)System.Threading.Thread.Sleep(300*attempt);
+                if(measure()>=0)return;
+            }
+            throw new UserError("正式内核连续 3 次未能通过此节点访问 HTTPS 测试地址。");
+        }
+
         void ApplyEntry(EntryDraft draft,Pool pool)
         {
             Require(!overrideReadError,"无法读取原有修复记录，已保留原文件。");
@@ -109,7 +121,7 @@ namespace ProxyPortManager
             CommitEntry(draft,Reload,()=>{
                 // The selected fallback may be a healthy sibling. Test the changed outbound
                 // by name as well as the actual listener before accepting either result.
-                Require(Measure(draft.id,HealthUrl,8500)>=0,"新入口在正式内核上未通过独立节点测试。");
+                RequireHealthyEntry(()=>Measure(draft.id,HealthUrl,8500));
                 var regions=pool.ids.Select(id=>RegionFromName((string)raw[id]["name"])).Distinct().ToArray();
                 string region=regions.Length==1?regions[0]:"ZZ";
                 CheckExit(process.Id,pool.port,pool.protocol=="SOCKS5",region);

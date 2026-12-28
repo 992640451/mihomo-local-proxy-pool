@@ -83,6 +83,7 @@ namespace ProxyPortManager
         async void EntryWizard(Pool pool)
         {
             int port=pool.port;
+            if(await CheckPortPin(port) || quitting)return;
             var plan=await EntryStep(new {action="entryPlan",port},"正在核对端口与可用入口…");
             if(plan==null)return;
             var options=plan["options"].ToArray();

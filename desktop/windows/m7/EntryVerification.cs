@@ -58,6 +58,11 @@ namespace ProxyPortManager
         // A rejected certificate is recorded only for explicit, scoped fingerprint approval.
         static string InspectTls(JObject node,string ip)
         {
+            return InspectCertificate(node,ip,false);
+        }
+
+        static string InspectCertificate(JObject node,string ip,bool alwaysFingerprint)
+        {
             string fingerprint=null;
             string stage="TCP 连接";
             using(var socket=new TcpClient(AddressFamily.InterNetwork))
@@ -68,7 +73,7 @@ namespace ProxyPortManager
                     socket.Connect(IPAddress.Parse(ip),(int)node["port"]);
                     stage="TLS 握手";
                     using(var stream=new SslStream(socket.GetStream(),false,(sender,cert,chain,errors)=>{
-                        if(errors==SslPolicyErrors.None)return true;
+                        if(!alwaysFingerprint && errors==SslPolicyErrors.None)return true;
                         if(cert!=null)
                             using(var hash=SHA256.Create())
                                 fingerprint=BitConverter.ToString(hash.ComputeHash(cert.GetRawCertData())).Replace("-","").ToLowerInvariant();

@@ -372,7 +372,7 @@ namespace ProxyPortManager
                 case "savePool": case "removePool": SavePool(input,port); return;
                 case "begin": Begin(port,Guid.NewGuid().ToString(),"desktop"); return;
                 case "end": End(port,id); return;
-                case "probe": Probe(port); return;
+                case "probe": Probe(port,retryTransport:true); return;
                 case "roxyConnect": case "teams": case "windows": case "bind": case "unbind": case "openBrowser":
                     Browser(input,port,id); return;
                 case "saveEntry": case "entry": case "sample": Inspect(input,id); return;
