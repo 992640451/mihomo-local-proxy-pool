@@ -3,9 +3,11 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace ProxyPortManager
@@ -71,50 +73,79 @@ namespace ProxyPortManager
             return found;
         }
 
-        // A periodic check on another node can use the very same remote port.
-        // Only count a new socket once per successful, independently triggered request.
-        static string UniqueEntry(IEnumerable<HashSet<string>> rounds)
+        static HashSet<string> NewEntryAddresses(Dictionary<string,string> before,Dictionary<string,string> connected)
         {
-            var winners=rounds.SelectMany(r=>r).GroupBy(ip=>ip).Where(g=>g.Count()>=2).ToArray();
-            Require(winners.Length==1,"未能唯一确认入口。请暂停其他代理流量，核对节点并重新采集。");
-            return winners[0].Key;
+            return new HashSet<string>(connected.Where(pair=>!before.ContainsKey(pair.Key)).Select(pair=>pair.Value));
+        }
+
+        // Sample while the authenticated tunnel is open. Polling during the dial
+        // can include losing parallel connections or miss a fast 204 entirely.
+        static HashSet<string> CaptureRound(ClientSelection client,int port)
+        {
+            var target=new Uri(HealthUrl);
+            var before=LiveEntries(client,port);
+            using(var socket=new TcpClient(AddressFamily.InterNetwork))
+            using(var timeout=new Timer(_=>socket.Close(),null,6500,Timeout.Infinite))
+            {
+                try
+                {
+                    socket.Connect(IPAddress.Loopback,client.listener);
+                    var stream=socket.GetStream();
+                    if(!HttpTunnel(stream,target.Host))return null;
+                    using(var tls=new SslStream(stream,false))
+                    {
+                        tls.AuthenticateAsClient(target.Host);
+                        var connected=LiveEntries(client,port);
+                        var request=Encoding.ASCII.GetBytes("GET "+target.PathAndQuery+" HTTP/1.1\r\nHost: "+target.Host+"\r\nConnection: close\r\n\r\n");
+                        tls.Write(request,0,request.Length);
+                        if(!HttpStatus(tls,"204"))return null;
+                        return NewEntryAddresses(before,connected);
+                    }
+                }
+                catch(IOException){return null;}
+                catch(SocketException){return null;}
+                catch(AuthenticationException){return null;}
+                catch(ObjectDisposedException){return null;}
+                catch(InvalidDataException){return null;}
+            }
+        }
+
+        // A client speed test can open other connections on the same port.
+        // A round with multiple addresses cannot confirm any of them.
+        static string[] RepeatedEntries(IEnumerable<HashSet<string>> rounds)
+        {
+            return rounds.Where(r=>r.Count==1).Select(r=>r.Single()).GroupBy(ip=>ip)
+                .Where(g=>g.Count()>=2).Select(g=>g.Key).ToArray();
+        }
+
+        static string UniqueEntry(IList<HashSet<string>> rounds,int port)
+        {
+            Require(rounds.Count>=2,"官方客户端未能完成两次 HTTPS 连通测试，请检查节点或网络后重试。");
+            var winners=RepeatedEntries(rounds);
+            if(winners.Length==1)return winners[0];
+            int observed=rounds.Count(r=>r.Count>0);
+            Require(observed>0,rounds.Count+" 次 HTTPS 测试成功，但自由猫在节点端口 "+port+" 没有新建公网 IPv4 连接。请确认测试流量经过所选节点，并核对两端订阅是否一致。");
+            Require(observed>=2,"仅有 1 次测试检测到节点端口 "+port+" 的新连接。请保持自由猫连接，重新采集。");
+            Require(!rounds.Any(r=>r.Count>1),"自由猫在同一轮测试中连接了多个入口，可能正在测速或并发连接。请等待测速结束后重试。");
+            throw new UserError("各次测试检测到的入口地址不同，未能确认唯一入口。节点可能轮换入口，请重新采集。");
         }
 
         static string CaptureAddress(string accountId,string name,int port)
         {
             var c=SelectedClient(accountId,name);
             var rounds=new List<HashSet<string>>();
-            for(int i=0;i<3;i++)
+            for(int i=0;i<5;i++)
             {
-                var before=LiveEntries(c,port);
-                var hits=new HashSet<string>();
-                var request=Task.Run(()=>{
-                    try
-                    {
-                        var req=(HttpWebRequest)WebRequest.Create(HealthUrl);
-                        req.Proxy=new WebProxy("127.0.0.1",c.listener);
-                        req.KeepAlive=false;
-                        req.AllowAutoRedirect=false;
-                        req.Timeout=req.ReadWriteTimeout=6500;
-                        req.ConnectionGroupName=Guid.NewGuid().ToString("N");
-                        using(var response=(HttpWebResponse)req.GetResponse())
-                            return response.StatusCode==HttpStatusCode.NoContent;
-                    }
-                    catch(WebException){return false;}
-                });
-                do
-                {
-                    foreach(var socket in LiveEntries(c,port))
-                        if(!before.ContainsKey(socket.Key))hits.Add(socket.Value);
-                }while(!request.Wait(60));
-                if(request.Result)rounds.Add(hits);
+                var hits=CaptureRound(c,port);
+                if(hits!=null)rounds.Add(hits);
                 var current=SelectedClient(accountId,name);
                 Require(c.core==current.core && c.client==current.client && c.listener==current.listener &&
                     c.profileId==current.profileId,"采集期间客户端发生切换，请重试。");
-                if(rounds.Count==2 && rounds.All(r=>r.Count==1) && rounds[0].SetEquals(rounds[1]))break;
+                if(RepeatedEntries(rounds).Length>0)break;
+                // Extend only if HTTPS works and we saw potential entries.
+                if(i>=2 && (rounds.Count<2 || rounds.All(r=>r.Count==0)))break;
             }
-            Require(rounds.Count>=2,"官方客户端未能完成两次 HTTPS 连通测试，请检查节点或网络后重试。");
-            return UniqueEntry(rounds);
+            return UniqueEntry(rounds,port);
         }
     }
 }

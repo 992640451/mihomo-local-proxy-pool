@@ -149,13 +149,42 @@ namespace ProxyPortManager
             return true;
         }
 
-        void EntryRepairChecks(string provider,string id)
+        static void EntryCaptureChecks()
         {
             Action<bool> check=NativeChecks.Assert;
+            var empty=new HashSet<string>();
             var a=new HashSet<string>{"192.0.2.1"};
-            var b=new HashSet<string>{"192.0.2.1","192.0.2.2"};
-            check(UniqueEntry(new[]{a,b})=="192.0.2.1");
-            try {UniqueEntry(new[]{b,b});check(false);}catch(UserError){}
+            var b=new HashSet<string>{"192.0.2.2"};
+            var both=new HashSet<string>{"192.0.2.1","192.0.2.2"};
+            var before=new Dictionary<string,string>{{"1:20252:192.0.2.2","192.0.2.2"}};
+            var connected=new Dictionary<string,string>(before) {
+                {"2:20252:192.0.2.1","192.0.2.1"},{"3:20252:192.0.2.1","192.0.2.1"}};
+            check(NewEntryAddresses(before,connected).SetEquals(a));
+            check(NewEntryAddresses(connected,connected).Count==0);
+            check(UniqueEntry(new[]{a,both,b,b},20252)=="192.0.2.2");
+            check(UniqueEntry(new[]{both,both,a,b,a},20252)=="192.0.2.1");
+            check(UniqueEntry(new[]{empty,a,a},20252)=="192.0.2.1");
+            Func<string,bool> is204=line=>HttpStatus(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(line+"\r\n\r\n")),"204");
+            check(is204("HTTP/1.1 204 No Content") && !is204("HTTP/1.1 502 expected 204 response"));
+            Action<HashSet<string>[],string> rejectCapture=(rounds,reason)=>{
+                try {UniqueEntry(rounds,20252);check(false);}
+                catch(UserError e){check(e.Message.Contains(reason));}
+            };
+            rejectCapture(new[]{a},"两次 HTTPS");
+            rejectCapture(new[]{empty,empty},"节点端口 20252");
+            rejectCapture(new[]{a,empty,empty},"仅有 1 次");
+            rejectCapture(new[]{a,b},"地址不同");
+            rejectCapture(new[]{a,both},"多个入口");
+            rejectCapture(new[]{a,both,b},"多个入口");
+            rejectCapture(new[]{both,both},"多个入口");
+            rejectCapture(new[]{a,b,a,b},"地址不同");
+            Console.WriteLine("PASS entry capture: socket delta, per-round deduplication, missing, rotating and ambiguous addresses");
+        }
+
+        void EntryRepairChecks(string provider,string id)
+        {
+            EntryCaptureChecks();
+            Action<bool> check=NativeChecks.Assert;
             check(!ValidEntryIp("127.0.0.1") && !ValidEntryIp("192.168.0.2"));
             var url="https://frontsubapi.miaowuppaa.com/api/v1/client/subscribe?token=fixture";
             var row=JObject.FromObject(new {url,current_group_name="Group",selected_map="{\"Group\":\"Test-2\"}"});

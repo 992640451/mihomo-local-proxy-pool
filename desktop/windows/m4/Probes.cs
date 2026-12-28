@@ -60,6 +60,17 @@ namespace ProxyPortManager
             }
             throw new InvalidDataException();
         }
+        static bool HttpStatus(Stream stream,string expected)
+        {
+            var parts=Headers(stream).Split('\n')[0].TrimEnd('\r').Split(' ');
+            return parts.Length>=2 && (parts[0]=="HTTP/1.1" || parts[0]=="HTTP/1.0") && parts[1]==expected;
+        }
+        static bool HttpTunnel(Stream stream,string host)
+        {
+            var data=Encoding.ASCII.GetBytes("CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n\r\n");
+            stream.Write(data,0,data.Length);
+            return HttpStatus(stream,"200");
+        }
         static void Tunnel(Stream stream,bool socks)
         {
             if(socks)
@@ -72,12 +83,7 @@ namespace ProxyPortManager
                 Require(response[0]==5 && response[1]==0,"SOCKS 连接失败。");
                 ReadExact(stream,2+(response[3]==1?4:response[3]==4?16:stream.ReadByte()));
             }
-            else
-            {
-                var data=Encoding.ASCII.GetBytes("CONNECT ipwho.is:443 HTTP/1.1\r\nHost: ipwho.is:443\r\n\r\n");
-                stream.Write(data,0,data.Length);
-                Require(Headers(stream).Split('\n')[0].Contains(" 200 "),"代理连接失败。");
-            }
+            else Require(HttpTunnel(stream,"ipwho.is"),"代理连接失败。");
         }
         JObject Probe(int port)
         {

@@ -52,7 +52,7 @@ namespace ProxyPortManager
             var cancel=Btn("取消",()=>dialog.DialogResult=false);
             cancel.IsCancel=true;
             var content=Column(Title("连接自由猫 · "+port),Detail("请在自由猫中选择以下节点，并打开连接开关。"),
-                Title(name),status,Detail("连接就绪后即可采集。请暂停其他代理流量，采集时会发送 2–3 次 HTTPS 请求。"),
+                Title(name),status,Detail("采集通常需要 2 次 HTTPS 请求，最多 5 次。请保持所选节点不变，等待自由猫测速结束后再开始。"),
                 Row(cancel,next));
             dialog.Content=new Border{Padding=new Thickness(24),Child=content};
             ApplyTheme(dialog);
