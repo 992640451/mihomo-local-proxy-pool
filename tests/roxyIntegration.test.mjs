@@ -51,7 +51,11 @@ test('Roxy launch pins the session before opening and ends it after the selected
     if (pathname === '/browser/list_v3') return response({ code: 0, data: { total: 1, rows: [{ dirId: 'window-1', windowName: '窗口一', windowSortNum: 1 }] } })
     if (pathname === '/browser/connection_info') return response({ code: 0, data: running ? [{ dirId: 'window-1' }] : [] })
     if (pathname === '/browser/mdf') {
-      const body = JSON.parse(options.body); assert.equal(body.proxyInfo.host, '127.0.0.1'); assert.equal(body.proxyInfo.port, '17900')
+      const body = JSON.parse(options.body)
+      assert.deepEqual(body, {
+        workspaceId: 'team-1', dirId: 'window-1',
+        proxyInfo: { proxyMethod: 'custom', proxyCategory: 'HTTP', ipType: 'IPV4', host: '127.0.0.1', port: '17900' },
+      })
       return response({ code: 0, data: {} })
     }
     if (pathname === '/browser/open') { assert.ok(current, 'proxy session must start before Roxy opens'); running = true; return response({ code: 0, data: { dirId: 'window-1' } }) }

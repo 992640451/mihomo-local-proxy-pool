@@ -105,7 +105,7 @@ export class RoxyClient {
     const category = String(protocol).toUpperCase() === 'SOCKS5' ? 'SOCKS5' : 'HTTP'
     await this.request('/browser/mdf', { method: 'POST', body: {
       workspaceId: clean(binding.workspaceId), dirId: clean(binding.dirId),
-      proxyInfo: { moduleId: '0', proxyMethod: 'custom', proxyCategory: category, ipType: 'IPV4', host: '127.0.0.1', port: String(port) },
+      proxyInfo: { proxyMethod: 'custom', proxyCategory: category, ipType: 'IPV4', host: '127.0.0.1', port: String(port) },
     }, timeoutMs: 30000 })
   }
 
