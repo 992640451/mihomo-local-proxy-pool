@@ -28,6 +28,12 @@ namespace ProxyPortManager
         sealed class ProbeStatus
         {
             internal string state,code,detail,description;
+
+            internal static ProbeStatus Online(JObject exit,string description)
+            {
+                return new ProbeStatus{state="online",description=description,
+                    code=(string)exit["country_code"],detail=exit["latencyMs"]+" ms"};
+            }
         }
         readonly Dictionary<int,ProbeStatus> probes=new Dictionary<int,ProbeStatus>();
 #else

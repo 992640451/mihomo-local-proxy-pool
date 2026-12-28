@@ -128,7 +128,7 @@ namespace ProxyPortManager
 #endif
             view.message=(string)result["country"]+" · "+(string)result["ip"]+" · "+result["latencyMs"]+" ms";
 #if M7
-            probes[port]=new ProbeStatus{state="online",description=view.message,code=(string)result["country_code"],detail=result["latencyMs"]+" ms"};
+            probes[port]=ProbeStatus.Online(result,view.message);
 #else
             probes[port]=view.message;
 #endif

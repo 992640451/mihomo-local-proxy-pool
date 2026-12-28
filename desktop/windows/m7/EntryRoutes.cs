@@ -123,6 +123,16 @@ namespace ProxyPortManager
             throw new UserError("正式内核连续 3 次未能通过此节点访问 HTTPS 测试地址。");
         }
 
+        static ProbeStatus RetestEntryPort(string protocol,string nodeName,Func<bool,JObject> check)
+        {
+            // Match the Test Connection button: Mixed displays HTTP on the row.
+            bool socks=protocol=="SOCKS5";
+            var primary=check(socks);
+            string timing=(socks?"SOCKS5":"HTTP")+" "+primary["latencyMs"]+" ms";
+            if(protocol=="Mixed")timing+=" · SOCKS5 "+check(true)["latencyMs"]+" ms";
+            return ProbeStatus.Online(primary,timing+"\n已单独验证 "+nodeName+"。其他节点需要分别验证。");
+        }
+
         void ApplyEntry(EntryDraft draft,Pool pool)
         {
             if(draft.smartRegion!=null)
@@ -135,14 +145,15 @@ namespace ProxyPortManager
                 "请先结束活动代理会话并关闭已接入的浏览器。模拟器和其他设备可以保持接入。");
             Require(CoreAlive() && EntryTable.Owns(process.Id,pool.port),"端口不可用，请先恢复本地内核。");
             foreach(int port in draft.affected)probes.Remove(port);
+            ProbeStatus verifiedPort=null;
             CommitEntry(draft,Reload,()=>{
                 // The selected fallback may be a healthy sibling. Test the changed outbound
                 // by name as well as the actual listener before accepting either result.
                 RequireHealthyEntry(()=>Measure(draft.id,HealthUrl,8500));
                 var regions=pool.ids.Select(id=>RegionFromName((string)raw[id]["name"])).Distinct().ToArray();
                 string region=regions.Length==1?regions[0]:"ZZ";
-                CheckExit(process.Id,pool.port,pool.protocol=="SOCKS5",region);
-                if(pool.protocol=="Mixed")CheckExit(process.Id,pool.port,true,region);
+                verifiedPort=RetestEntryPort(pool.protocol,(string)raw[draft.id]["name"],
+                    socks=>CheckExit(process.Id,pool.port,socks,region));
                 Require(EntryNetwork(DirectInterface(draft.ip))==draft.network,"复测期间网络发生变化。");
             },RestoreCore);
             // Only the upstream route changed. Keep the device journal, ADB
@@ -152,8 +163,7 @@ namespace ProxyPortManager
                 devices.ClearVpnReport(device.id);
                 device.check=null;
             }
-            probes[pool.port]=new ProbeStatus{state="online",detail="端口复测通过",
-                description="已单独验证 "+raw[draft.id]["name"]+"。其他节点需要分别验证。"};
+            probes[pool.port]=verifiedPort;
         }
     }
 }

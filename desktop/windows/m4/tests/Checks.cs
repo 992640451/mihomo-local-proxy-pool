@@ -226,6 +226,27 @@ namespace ProxyPortManager
             attempts=0;
             try {RequireHealthyEntry(()=>{attempts++;return -1;});NativeChecks.Assert(false);}
             catch(UserError){NativeChecks.Assert(attempts==3);}
+            var calls=new List<bool>();
+            Func<bool,JObject> exit=socks=>{
+                calls.Add(socks);
+                return new JObject{{"country_code",socks?"BR":"JP"},{"latencyMs",socks?618:422}};
+            };
+            var mixed=RetestEntryPort("Mixed","fixture",exit);
+            NativeChecks.Assert(calls.SequenceEqual(new[]{false,true}) && mixed.state=="online" &&
+                mixed.code=="JP" && mixed.detail=="422 ms" && mixed.description.Contains("SOCKS5 618 ms"));
+            calls.Clear();
+            var http=RetestEntryPort("HTTP","fixture",exit);
+            NativeChecks.Assert(calls.SequenceEqual(new[]{false}) && http.detail==mixed.detail && http.code==mixed.code);
+            calls.Clear();
+            var socksOnly=RetestEntryPort("SOCKS5","fixture",exit);
+            NativeChecks.Assert(calls.SequenceEqual(new[]{true}) && socksOnly.code=="BR" && socksOnly.detail=="618 ms");
+            try
+            {
+                RetestEntryPort("Mixed","fixture",socks=>{if(socks)throw new UserError("SOCKS5");return exit(false);});
+                NativeChecks.Assert(false);
+            }
+            catch(UserError error){NativeChecks.Assert(error.Message=="SOCKS5");}
+            Console.WriteLine("PASS entry port retest: measured country, latency, Mixed tooltip and secondary failure");
             Console.WriteLine("PASS entry exit verification: bounded transport retry, listener, certificate and region failures");
         }
 
