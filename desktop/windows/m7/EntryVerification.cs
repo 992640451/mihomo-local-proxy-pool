@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -93,17 +94,39 @@ namespace ProxyPortManager
             if(!String.IsNullOrEmpty((string)route["pin"]))proxy["fingerprint"]=(string)route["pin"];
         }
 
+        // Retry only transport failures. A completed response with the wrong
+        // region, a rejected certificate or a changed listener must stop the check.
+        static JObject CheckedExitResponse(Func<JObject> query,string protocol,string expected)
+        {
+            JObject data;
+            for(int attempt=0;;attempt++)
+            {
+                try {data=query();break;}
+                catch(UserError error){throw new UserError(protocol+" 出口验证失败。"+error.Message);}
+                catch(Exception error)
+                {
+                    if(attempt==0 && (error is IOException || error is SocketException || error is ObjectDisposedException))
+                    {
+                        Thread.Sleep(250);
+                        continue;
+                    }
+                    throw new UserError(protocol+" 未能通过节点完成到 ipwho.is 的 HTTPS 请求，请检查入口证书和节点连通性。");
+                }
+            }
+            var country=(string)data["country_code"];
+            Require(country!=null && country.Length==2 && country.All(c=>c>='A' && c<='Z'),
+                protocol+" 出口查询未返回有效地区。");
+            Require(expected=="ZZ" || expected=="EU" || expected==country,
+                protocol+" 出口地区为 "+country+"，与预期的 "+expected+" 不符，已停止应用。");
+            return data;
+        }
+
         static JObject CheckExit(int pid,int port,bool socks,string expected)
         {
-            Require(EntryTable.Owns(pid,port),"本地监听端口已变化，已停止检查。");
-            JObject data;
-            try {data=QueryExit(port,socks);}
-            catch(UserError){throw;}
-            catch {throw new UserError((socks?"SOCKS5":"HTTP")+" 出口验证未完成，请检查节点、证书及出口查询服务。");}
-            var country=(string)data["country_code"];
-            Require(!String.IsNullOrEmpty(country) && (expected=="ZZ" || expected=="EU" || expected==country),
-                "出口地区与预期不符，已停止应用。");
-            return data;
+            return CheckedExitResponse(()=>{
+                Require(EntryTable.Owns(pid,port),"本地监听端口已变化，已停止检查。");
+                return QueryExit(port,socks);
+            },socks?"SOCKS5":"HTTP",expected);
         }
 
         static string VerifyPair(int pid,int port,string protocol,string region)

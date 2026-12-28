@@ -195,9 +195,32 @@ namespace ProxyPortManager
             Console.WriteLine("PASS entry capture: socket delta, per-round deduplication, missing, rotating and ambiguous addresses");
         }
 
+        static void ExitVerificationChecks()
+        {
+            int attempts=0;
+            var japan=new JObject{{"country_code","JP"}};
+            var result=CheckedExitResponse(()=>{
+                if(++attempts==1)throw new IOException();
+                return japan;
+            },"HTTP","JP");
+            NativeChecks.Assert(result==japan && attempts==2);
+            Action<Func<JObject>,int> reject=(query,limit)=>{
+                attempts=0;
+                try {CheckedExitResponse(()=>{attempts++;return query();},"SOCKS5","JP");NativeChecks.Assert(false);}
+                catch(UserError e){NativeChecks.Assert(attempts==limit && e.Message.Contains("SOCKS5"));}
+            };
+            reject(()=>{throw new IOException();},2);
+            reject(()=>{throw new UserError("端口已变化");},1);
+            reject(()=>{throw new System.Security.Authentication.AuthenticationException();},1);
+            reject(()=>new JObject{{"country_code","US"}},1);
+            reject(()=>new JObject(),1);
+            Console.WriteLine("PASS entry exit verification: bounded transport retry, listener, certificate and region failures");
+        }
+
         void EntryRepairChecks(string provider,string id)
         {
             EntryCaptureChecks();
+            ExitVerificationChecks();
             Action<bool> check=NativeChecks.Assert;
             check(!ValidEntryIp("127.0.0.1") && !ValidEntryIp("192.168.0.2"));
             var url="https://frontsubapi.miaowuppaa.com/api/v1/client/subscribe?token=fixture";

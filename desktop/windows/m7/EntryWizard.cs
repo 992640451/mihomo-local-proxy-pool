@@ -126,11 +126,18 @@ namespace ProxyPortManager
                 if(quitting)return;
             }while(inspect==null);
             var pin=(string)inspect["pin"];
-            if(pin!=null && !Confirm("入口证书未通过系统信任校验，无法排除冒用风险。\n\n"+summary+
+            string warning=(bool)inspect["pinChanged"]?"入口地址未变，但证书指纹与上次保存的不一致。\n":"";
+            if(pin!=null && !Confirm(warning+"入口证书未通过系统信任校验，无法排除冒用风险。\n\n"+summary+
                 "\n证书指纹 SHA-256\n"+pin+"\n\n该订阅允许兼容连接。请核对来源和指纹，确认后仅使用此证书验证当前节点。证书变化将停止连接。\n\n是否信任此指纹并继续？"))return;
-            var verified=await EntryStep(new {action="entryVerify",port,id,ticket,confirmPin=pin!=null},
-                "正在用独立内核核对两次 HTTPS 出口…");
-            if(verified==null)return;
+            JObject verified;
+            do
+            {
+                verified=await EntryStep(new {action="entryVerify",port,id,ticket,confirmPin=pin!=null},
+                    "正在用独立内核核对两次 HTTPS 出口…");
+                if(quitting)return;
+                if(verified==null && !Confirm("入口已采集，出口验证未通过，原配置未改动。\n\n"+
+                    "是否使用本次采集的地址和相同的证书校验设置重试出口验证？\n请保持自由猫断开。若已过期或证书变化，请取消并重新采集。"))return;
+            }while(verified==null);
             string protocols=pool.protocol=="Mixed"?"HTTP 和 SOCKS5":pool.protocol;
             if(!Form("应用入口 · "+port,Column(Detail(summary),
                 Detail(protocols+" 验证通过，两次出口地区一致    "+verified["country"]),

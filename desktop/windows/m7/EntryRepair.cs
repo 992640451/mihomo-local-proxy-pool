@@ -128,7 +128,11 @@ namespace ProxyPortManager
                 Require(current.pin==null || CanConfirmPin(source,current.captured),
                     "证书不受信任。仅允许对原订阅已开启兼容且刚从官方客户端采集的入口确认指纹。");
                 current.inspected=true;
-                return new {current.pin};
+                JObject previous;
+                bool pinChanged=current.pin!=null && confirmedEntries.TryGetValue(id,out previous) &&
+                    (string)previous["ip"]==current.ip && !String.IsNullOrEmpty((string)previous["pin"]) &&
+                    (string)previous["pin"]!=current.pin;
+                return new {current.pin,pinChanged};
             }
             Require(current.inspected && current.network==network,"网络已变化，请重新检查。");
             if(action=="entryVerify")
