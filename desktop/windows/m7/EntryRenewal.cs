@@ -15,7 +15,9 @@ namespace ProxyPortManager
             internal int port;
             internal int[] affected;
             internal string id,name,ip,scope,network,revision,previous,pin,spki;
+            internal string smartRegion,country;
             internal PinTrust trust;
+            internal bool Automatic {get{return trust!=PinTrust.Unknown || smartRegion!=null;}}
             internal JObject endpoint;
             internal long expires;
 
@@ -23,7 +25,7 @@ namespace ProxyPortManager
             {
                 return current!=null && now<expires && id==current.id && port==current.port &&
                     scope==current.scope && revision==current.revision && network==current.network &&
-                    ip==current.ip && previous==current.previous;
+                    ip==current.ip && previous==current.previous && smartRegion==current.smartRegion && country==current.country;
             }
         }
 
@@ -38,8 +40,11 @@ namespace ProxyPortManager
             string old=(string)saved["pin"],ip=(string)saved["ip"];
             if(String.IsNullOrEmpty(old) || old.Length!=64 || !ValidEntryIp(ip) ||
                 (string)saved["scope"]!=EntryScope(accounts[node.providerId],id))return null;
+            var smartRegion=(string)saved.SelectToken("pinHistory.smartRegion");
             return new PinChange {
                 id=id,port=pool.port,name=node.name,ip=ip,previous=old,scope=(string)saved["scope"],
+                country=(string)saved["country"],smartRegion=ConcreteRegion(smartRegion)?smartRegion:null,
+                expires=Files.Now+600000,
                 network=(string)saved["network"],revision=RepairRevision(pool,id),
                 affected=pools.Where(p=>p.ids.Contains(id)).Select(p=>p.port).ToArray(),
                 endpoint=new JObject{{"port",(int)raw[id]["port"]},{"sni",(string)raw[id]["sni"]}}
@@ -77,7 +82,6 @@ namespace ProxyPortManager
                             if(closed)break;
                             var pools=Pools();
                             var pool=pools.SingleOrDefault(p=>p.port==target.port);
-                            target.expires=Files.Now+600000;
                             if(!target.Matches(PinTarget(pool,target.id,pools),Files.Now) ||
                                 EntryNetwork(DirectInterface(target.ip))!=target.network)continue;
                             var saved=confirmedEntries[target.id];
@@ -113,7 +117,8 @@ namespace ProxyPortManager
         {
             Require(live!=null && live.pin!=change.previous && live.pin==change.pin && live.spki==change.spki,
                 "证书再次变化，已停止更新。请重新检查。");
-            Require(approvedPin==null ? history.Match(live.pin,live.spki)!=PinTrust.Unknown : approvedPin==live.pin,
+            bool smart=ConcreteRegion(history.smartRegion) && history.smartRegion==change.smartRegion;
+            Require(approvedPin==null ? history.Match(live.pin,live.spki)!=PinTrust.Unknown || smart : approvedPin==live.pin,
                 "请先核对并确认新证书和公钥指纹。");
         }
 
@@ -124,6 +129,7 @@ namespace ProxyPortManager
                 {
                     Require(!closed,"请重新打开桌面版。");
                     bool applied=false;
+                    bool smart=false;
                     PinHistory history=null;
                     try
                     {
@@ -136,10 +142,12 @@ namespace ProxyPortManager
                         var live=InspectCertificate(target.endpoint,target.ip,true);
                         history=PinHistory.Read(confirmedEntries[target.id]);
                         AuthorizeRenewal(history,change,approvedPin,live);
+                        smart=approvedPin==null && history.Match(live.pin,live.spki)==PinTrust.Unknown;
                         var draft=new EntryDraft{id=target.id,ip=target.ip,scope=target.scope,network=target.network,
+                            smartRegion=smart?history.smartRegion:null,
                             pin=live.pin,spki=live.spki,affected=target.affected,revision=target.revision};
                         draft.country=VerifyIsolated(draft,raw[target.id],pool);
-                        RequireIdleForRenewal();
+                        if(!smart)RequireIdleForRenewal();
                         Require(EntryNetwork(DirectInterface(target.ip))==target.network,"验证期间网络已改变。");
                         ApplyEntry(draft,pool);
                         applied=true;
@@ -155,7 +163,7 @@ namespace ProxyPortManager
                         }
                         throw;
                     }
-                    finally {LogOperation(approvedPin==null?"entryAutoRenew":"entryRenew",applied);}
+                    finally {LogOperation(smart?"entrySmartRenew":approvedPin==null?"entryAutoRenew":"entryRenew",applied);}
                 }
             });
         }

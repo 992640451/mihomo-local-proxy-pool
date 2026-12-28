@@ -14,6 +14,7 @@ namespace ProxyPortManager
         // cancelled prompts and failed checks, never authorize a later renewal.
         sealed class PinHistory
         {
+            public string smartRegion;
             public Dictionary<string,string> trusted=new Dictionary<string,string>();
             public List<PinEvent> events=new List<PinEvent>();
 
@@ -60,11 +61,11 @@ namespace ProxyPortManager
                 return true;
             }
 
-            internal void Commit(string pin,string spki,long time)
+            internal void Commit(string pin,string spki,long time,bool smart=false)
             {
                 var match=Match(pin,spki);
                 trusted[pin]=spki;
-                Record(pin,spki,match==PinTrust.PublicKey?"同公钥 · 已验证应用":
+                Record(pin,spki,smart?"智能自动 · 已验证应用":match==PinTrust.PublicKey?"同公钥 · 已验证应用":
                     match==PinTrust.Certificate?"已信任证书 · 已验证应用":"手动信任 · 已验证应用",time);
             }
         }

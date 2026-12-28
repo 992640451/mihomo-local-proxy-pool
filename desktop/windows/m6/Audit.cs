@@ -24,6 +24,8 @@ namespace ProxyPortManager
 #if M7
             {"entryRenew","确认入口证书并复测"},
             {"entryAutoRenew","自动更新已信任的入口证书并复测"},
+            {"entrySmartOn","开启节点智能自动模式"},{"entrySmartOff","关闭节点智能自动模式"},
+            {"entrySmartRenew","智能自动验证新证书和公钥"},
             {"entryCapture","采集选定节点入口"},{"entryInspect","检查入口连接与证书"},
             {"entryVerify","独立验证入口"},{"entryApply","应用入口并复测"},{"entryRollback","恢复原入口"},
             {"queueLight","安排清理后接入"},{"cancelLight","取消接入"},{"appearance","修改外观"},

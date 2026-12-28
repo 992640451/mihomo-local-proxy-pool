@@ -13,6 +13,7 @@ namespace ProxyPortManager
         readonly Dictionary<string,Session.PinChange> pendingPins=new Dictionary<string,Session.PinChange>();
         readonly Dictionary<string,long> dismissedPins=new Dictionary<string,long>();
         long nextPinCheck;
+        int pinSettingsVersion;
         bool checkingPins;
 
         static string PinKey(Session.PinChange change)
@@ -26,14 +27,15 @@ namespace ProxyPortManager
             if(Files.Now<nextPinCheck){ShowPendingPin();return;}
             checkingPins=true;
             var owner=session;
+            int settingsVersion=pinSettingsVersion;
             try
             {
                 var changes=await owner.FindPinChangesAsync(0);
-                if(owner!=session || quitting)return;
-                foreach(var known in changes.Where(c=>c.trust!=Session.PinTrust.Unknown))
+                if(owner!=session || quitting || settingsVersion!=pinSettingsVersion)return;
+                foreach(var automatic in changes.Where(c=>c.Automatic))
                 {
                     if(busy || modal || choosingPool || scanningDevices)break;
-                    await ApplyPinChange(known,true);
+                    await ApplyPinChange(automatic,true);
                     if(owner!=session || quitting)return;
                 }
                 foreach(string key in dismissedPins.Where(p=>p.Value<=Files.Now).Select(p=>p.Key).ToArray())
@@ -41,7 +43,7 @@ namespace ProxyPortManager
                 bool notify=false;
                 var previous=new HashSet<string>(pendingPins.Values.Select(PinKey));
                 pendingPins.Clear();
-                foreach(var change in changes.Where(c=>c.trust==Session.PinTrust.Unknown))
+                foreach(var change in changes.Where(c=>!c.Automatic))
                 {
                     if(dismissedPins.ContainsKey(PinKey(change)))continue;
                     pendingPins[change.id]=change;
@@ -53,7 +55,7 @@ namespace ProxyPortManager
                 ShowPendingPin();
             }
             catch { /* Ignore a failed background check. Manual repair stays available. */ }
-            finally {checkingPins=false;nextPinCheck=Files.Now+300000;}
+            finally {checkingPins=false;nextPinCheck=settingsVersion==pinSettingsVersion?Files.Now+300000:0;}
         }
 
         async void ShowPendingPin()
@@ -74,10 +76,10 @@ namespace ProxyPortManager
             finally {Working(false);if(quitting)Finish();}
             if(quitting)return false;
             bool handled=false;
-            foreach(var change in changes.OrderBy(c=>c.trust==Session.PinTrust.Unknown))
+            foreach(var change in changes.OrderBy(c=>!c.Automatic))
             {
                 if(quitting || session==null)break;
-                if(change.trust==Session.PinTrust.Unknown)return await ConfirmPinChange(change) || handled;
+                if(!change.Automatic)return await ConfirmPinChange(change) || handled;
                 await ApplyPinChange(change,false);
                 handled=true;
             }
@@ -111,7 +113,7 @@ namespace ProxyPortManager
         async Task ApplyPinChange(Session.PinChange change,bool background)
         {
             pendingPins.Remove(change.id);
-            bool automatic=change.trust!=Session.PinTrust.Unknown;
+            bool automatic=change.Automatic;
             Working(true,true);
             Notice("正在核对证书、验证出口并复测正式端口…");
             string error=null;

@@ -91,7 +91,7 @@ namespace ProxyPortManager
                 if(!String.IsNullOrEmpty(draft.pin))
                 {
                     var history=PinHistory.Read(SameEntry(previous,draft)?previous:null);
-                    history.Commit(draft.pin,draft.spki,(long)route["verifiedAt"]);
+                    history.Commit(draft.pin,draft.spki,(long)route["verifiedAt"],draft.smartRegion!=null);
                     route["pinHistory"]=JObject.FromObject(history);
                 }
                 SaveRoute(draft.id,route);
@@ -125,6 +125,11 @@ namespace ProxyPortManager
 
         void ApplyEntry(EntryDraft draft,Pool pool)
         {
+            if(draft.smartRegion!=null)
+            {
+                Require(draft.country==draft.smartRegion,"智能自动验证的出口地区不匹配。");
+                RequireSmartScope(draft,raw[draft.id]);
+            }
             Require(!overrideReadError,"无法读取原有修复记录，已保留原文件。");
             Require(!sessions.Any() && !Pools().Any(p=>p.browserState=="running"),
                 "请先结束活动代理会话并关闭已接入的浏览器。模拟器和其他设备可以保持接入。");

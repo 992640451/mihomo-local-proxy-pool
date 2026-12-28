@@ -282,6 +282,29 @@ namespace ProxyPortManager
             refuse(null,unknown);
             refuse(first.pin,unknown);
             AuthorizeRenewal(history,change,unknown.pin,unknown);
+            change.trust=PinTrust.Unknown;
+            check(!change.Automatic);
+            change.smartRegion="BR";
+            refuse(null,unknown); // A stale or forged UI selection cannot opt in.
+            history.smartRegion="BR";
+            check(change.Automatic);
+            AuthorizeRenewal(history,change,null,unknown);
+            refuse(null,reissued);
+            var candidate=new EntryDraft{pin=unknown.pin,spki=unknown.spki,smartRegion="BR"};
+            int samples=0;
+            RequireStableCertificate(candidate,()=>{samples++;return unknown;});
+            check(samples==3);
+            for(int fail=1;fail<=3;fail++)
+            {
+                samples=0;
+                try {RequireStableCertificate(candidate,()=>++samples==fail?first:unknown);check(false);}
+                catch(UserError){check(samples==fail);}
+            }
+            candidate.spki=first.spki;
+            try {RequireStableCertificate(candidate,()=>unknown);check(false);}catch(UserError){}
+            history.smartRegion=null;
+            refuse(null,unknown);
+            Console.WriteLine("PASS smart mode: opt-in, three matching certificates and keys, interrupted rotation, revocation");
             for(int i=0;i<110;i++)history.Record(unknown.pin,unknown.spki,"event "+i,Files.Now);
             legacy["pinHistory"]=JObject.FromObject(history);
             history=PinHistory.Read(Files.Parse(Files.Json(legacy)));
@@ -317,6 +340,16 @@ namespace ProxyPortManager
                 target.expires=Files.Now+600000;
                 check(target.Matches(PinTarget(pool,id,pools),Files.Now));
                 check(!target.Matches(PinTarget(pool,id,pools),target.expires));
+                var sibling=(JObject)saved.DeepClone();
+                check(!target.Automatic && !ConcreteRegion("ZZ") && !ConcreteRegion("EU"));
+                ChangeSmartMode(saved,target,true);
+                var enabled=PinTarget(pool,id,pools);
+                check(enabled.Automatic && enabled.smartRegion=="BR" && !target.Matches(enabled,Files.Now));
+                check(PinHistory.Read(sibling).smartRegion==null);
+                check(PinHistory.Read(Files.Parse(Files.Json(saved))).smartRegion=="BR");
+                ChangeSmartMode(saved,enabled,false);
+                check(!enabled.Matches(PinTarget(pool,id,pools),Files.Now));
+                check(!PinTarget(pool,id,pools).Automatic && PinHistory.Read(saved).trusted.ContainsKey(target.previous));
                 foreach(string field in new[]{"ip","pin","network","scope"})
                 {
                     var previous=(string)saved[field];
@@ -412,6 +445,18 @@ namespace ProxyPortManager
             catch(UserError e){check(e.Message.Contains("已回滚"));}
             LoadNodes();
             check(DraftTrust(draft)==PinTrust.Unknown && File.ReadAllText(OverrideFile)==encrypted);
+            var enabledRoute=(JObject)confirmedEntries[id].DeepClone();
+            ChangeSmartMode(enabledRoute,new PinChange{previous=pin},true);
+            SaveRoute(id,enabledRoute);
+            draft.smartRegion="BR";
+            CommitEntry(draft,Reload,()=>check(File.ReadAllText(Config).Contains(draft.pin)),Reload);
+            LoadNodes();
+            var smartHistory=PinHistory.Read(confirmedEntries[id]);
+            check(smartHistory.smartRegion=="BR" && smartHistory.events.Last().result.Contains("智能自动"));
+            check(smartHistory.Match(draft.pin,draft.spki)==PinTrust.Certificate);
+            encrypted=File.ReadAllText(OverrideFile);
+            check(!encrypted.Contains("smartRegion") && !encrypted.Contains(draft.spki));
+            Console.WriteLine("PASS smart mode: independent route, encrypted setting and history survive successful commit and restart");
             draft.ip="192.0.2.2";
             try {CommitEntry(draft,()=>{throw new IOException();},()=>check(false),rollback);check(false);}
             catch(UserError e){check(e.Message.Contains("已回滚"));}

@@ -157,13 +157,14 @@ namespace ProxyPortManager
 
         string VerifyIsolated(EntryDraft draft,JObject source,Pool pool)
         {
+            if(draft.smartRegion!=null)CheckSmartEntry(draft,source);
             var adapter=DirectInterface(draft.ip);
             Require(EntryNetwork(adapter)==draft.network,"验证网络已改变，请重新检查。");
             var proxy=(JObject)source.DeepClone();
             proxy["name"]="ppm-check";
             SetEntry(proxy,draft.Route());
-            return WithEntryCore(proxy,(pid,port)=>VerifyPair(pid,port,pool.protocol,
-                RegionFromName((string)source["name"])),adapter.Name);
+            return WithEntryCore(proxy,(pid,port)=>VerifyPair(pid,port,draft.smartRegion!=null?"Mixed":pool.protocol,
+                draft.smartRegion??RegionFromName((string)source["name"])),adapter.Name);
         }
     }
 }

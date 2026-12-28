@@ -127,7 +127,7 @@ namespace ProxyPortManager
                 if(quitting)return;
             }while(inspect==null);
             var pin=(string)inspect["pin"];
-            bool needsApproval=pin!=null && !(bool)inspect["trusted"];
+            bool needsApproval=pin!=null && !(bool)inspect["trusted"] && !(bool)inspect["smart"];
             string warning=(bool)inspect["pinChanged"]?"入口地址未变，但证书指纹与上次保存的不一致。\n":"";
             if(needsApproval && !Confirm(warning+"入口证书未通过系统信任校验，无法排除冒用风险。\n\n"+summary+
                 "\n证书指纹 SHA-256\n"+pin+"\n公钥 SPKI SHA-256\n"+inspect["spki"]+

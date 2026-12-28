@@ -295,6 +295,7 @@ namespace ProxyPortManager
                 state.entries.Any(e=>nodes.Any(n=>n.providerId==e.id && n.type=="trojan")))
             {
                 actionsList.Add(Option("修复入口",()=>EntryWizard(p)));
+                actionsList.Add(Option("智能自动模式",()=>EditSmartMode(p.port)));
                 actionsList.Add(Option("证书变化历史",()=>ShowPinHistory(p.port)));
                 if(failed || partial)status.Children.Add(Flat(Text("修复入口",13,Slate,true),()=>EntryWizard(p)));
             }
