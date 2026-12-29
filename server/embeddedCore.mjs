@@ -78,6 +78,7 @@ function defaultOptions(options = {}) {
     entrySync: options.entrySync,
     definitionProvider: typeof options.definitionProvider === 'function' ? options.definitionProvider : null,
     proxySessionStore: options.proxySessionStore || null,
+    isPortBound: options.isPortBound,
   }
 }
 
@@ -250,6 +251,29 @@ export function syncEmbeddedCore(source, rawOptions = {}) {
   })
 }
 
+function removeSubscriptionNodes(state, removedNodeIds, options) {
+  for (const [key, pool] of Object.entries(state.ports)) {
+    const nodeIds = pool.nodeIds.filter(id => !removedNodeIds.has(id))
+    if (nodeIds.length === pool.nodeIds.length) continue
+    const port = Number(key)
+    options.proxySessionStore?.assertIdle(port)
+    if (options.isPortBound?.(port)) {
+      throw Object.assign(new Error(`请先解除端口 ${port} 的设备或浏览器绑定。`), { status: 409, code: 'SUBSCRIPTION_IN_USE' })
+    }
+    if (!nodeIds.length) {
+      delete state.ports[key]
+      continue
+    }
+    pool.nodeIds = nodeIds
+    pool.nodeId = nodeIds[0]
+    if (nodeIds.length === 1) {
+      // Never turn a session-gated listener into an always-open proxy.
+      if (pool.strategy === SESSION_STRATEGY) pool.enabled = false
+      pool.strategy = 'select'
+    }
+  }
+}
+
 // Subscription activation and port writes share one queue: a rejected candidate
 // must not escape into another port write, nor roll back a concurrent change.
 export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {}) {
@@ -260,15 +284,15 @@ export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {})
     }))
     let touched = false, entryOnly = false
     try {
-      return await change(async entryUpdate => {
+      return await change(async (update = {}) => {
         if (!options.controllerUrl) throw new Error('Mihomo Controller 未配置，不能确认订阅配置有效')
         // Entry rotation must not regenerate DNS, proxy groups or listeners.
         // Keep the original state file and update only the chosen destinations.
-        if (entryUpdate) {
+        if (update.nodeIds) {
           const config = YAML.parse(previous[1])
-          const targets = new Set(entryUpdate.nodeIds.map(id => 'ppm-node-' + id))
+          const targets = new Set(update.nodeIds.map(id => 'ppm-node-' + id))
           for (const proxy of config.proxies) {
-            if (targets.delete(proxy.name)) proxy.server = entryUpdate.address
+            if (targets.delete(proxy.name)) proxy.server = update.address
           }
           if (targets.size) throw new Error('目标节点已变更，请稍后重试。')
           entryOnly = true
@@ -277,8 +301,9 @@ export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {})
           await reloadCore(options, false)
           return
         }
-        touched = true
         const state = await readState(options) || emptyState()
+        if (update.removedNodeIds) removeSubscriptionNodes(state, update.removedNodeIds, options)
+        touched = true
         await persist(source, state, options, true)
       })
     } catch (error) {

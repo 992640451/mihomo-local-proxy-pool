@@ -315,6 +315,44 @@ namespace ProxyPortManager
             }
         }
 
+        HashSet<string> SubscriptionNodeIds(string id)
+        {
+            // Include nodes retired by a refresh that may still be assigned to a pool.
+            return new HashSet<string>(Subs.Query("SELECT id FROM subscription_nodes WHERE subscription_id=?",id)
+                .Select(row=>(string)row["id"]));
+        }
+
+        void RemoveSubscriptionNodes(HashSet<string> removed,Dictionary<int,JObject> originals)
+        {
+            foreach(var pool in Pools())
+            {
+                var ids=pool.ids.Where(id=>!removed.Contains(id)).ToArray();
+                if(ids.Length==pool.ids.Length) continue;
+                int port=pool.port;
+                Require(!sessions.ContainsKey(port),"请先结束端口 "+port+" 的代理会话。");
+                Require(!bindings.ContainsKey(port) && !devices.Bound(port),"请先解除端口 "+port+" 的设备或浏览器绑定。");
+#if M7
+                Require(!reconnects.Values.Any(p=>p.port==port),"请先取消端口 "+port+" 的排队接入。");
+#endif
+                originals.Add(port,ports[port]);
+                if(ids.Length==0)
+                {
+                    ports.Remove(port);
+                    continue;
+                }
+                var updated=(JObject)ports[port].DeepClone();
+                updated["nodeIds"]=new JArray(ids);
+                updated["nodeId"]=ids[0];
+                if(ids.Length==1)
+                {
+                    // A session pool must not start forwarding without a session.
+                    if(pool.strategy==Rotation) updated["enabled"]=false;
+                    updated["strategy"]="select";
+                }
+                ports[port]=updated;
+            }
+        }
+
         void Subscription(JObject input,string previewContent=null)
         {
             string action=(string)input["action"],id=(string)input["id"],name=((string)input["name"] ?? "").Trim();
@@ -323,8 +361,8 @@ namespace ProxyPortManager
             if(create) id=Guid.NewGuid().ToString();
             else Require(view.subscriptions.Any(s=>s.id==id),"订阅不存在。");
             if(create || action=="renameSubscription" || input["name"]!=null) Require(name.Length>0 && name.Length<=128,"请填写有效的订阅名称。");
-            var used=new HashSet<string>(Subs.Query("SELECT id FROM subscription_nodes WHERE subscription_id=?",id).Select(r=>(string)r["id"]));
-            if(action=="removeSubscription" || ((action=="enableSubscription" || patch) && (bool?)input["enabled"]==false))
+            var used=SubscriptionNodeIds(id);
+            if((action=="enableSubscription" || patch) && (bool?)input["enabled"]==false)
                 Require(!Pools().Any(p=>p.ids.Any(used.Contains)),"请先移除引用此订阅的代理池。");
             if(refresh || patch && previewContent!=null) Require(!sessions.Values.Any(s=>used.Contains(s.nodeId)),"请先结束使用该订阅的会话。");
             bool reloaded=false;
@@ -349,7 +387,11 @@ namespace ProxyPortManager
                     if(create) Subs.Query(@"INSERT INTO subscriptions(id,name,source_type,url_encrypted,created_at,updated_at)
                         VALUES(?,?,?,?,?,?)",id,name,url==null?"inline":"url",box.Seal(url),Files.Now,Files.Now);
                     if(create || refresh || (patch && previewContent!=null)) Activate(id,content);
-                    else if(action=="removeSubscription") Subs.Query("DELETE FROM subscriptions WHERE id=?",id);
+                    else if(action=="removeSubscription")
+                    {
+                        RemoveSubscriptionNodes(used,originals);
+                        Subs.Query("DELETE FROM subscriptions WHERE id=?",id);
+                    }
                     else if(action=="renameSubscription") Subs.Query("UPDATE subscriptions SET name=?,updated_at=? WHERE id=?",name,Files.Now,id);
                     else if(!patch) Subs.Query("UPDATE subscriptions SET enabled=?,updated_at=? WHERE id=?",(bool)input["enabled"],Files.Now,id);
                     if(create || patch)
@@ -383,7 +425,7 @@ namespace ProxyPortManager
                 catch
                 {
                     StopCore();
-                    throw new UserError("订阅已刷新，请检查存储并重新打开应用完成端口同步。");
+                    throw new UserError("订阅变更已保存，请检查存储并重新打开应用完成端口同步。");
                 }
             }
             view.entry=null;

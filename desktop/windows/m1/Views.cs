@@ -282,7 +282,7 @@ namespace ProxyPortManager
                 buttons.Add(Btn(sub.enabled ? "停用" : "启用", async () => await Send(new {
                     action = "enableSubscription", sub.id, enabled = !sub.enabled })));
                 buttons.Add(Btn("删除", async () => {
-                    if (Confirm("删除订阅“" + sub.name + "”及其节点？")) await Send(new { action = "removeSubscription", sub.id });
+                    if (ConfirmSubscriptionRemoval(sub)) await Send(new { action = "removeSubscription", sub.id });
                 }));
 #if M6
                 var info=(sub.remote?"每 "+sub.intervalSeconds+" 秒刷新":"本地 YAML")+" · 优先级 "+sub.priority+" · "+sub.count+" 个节点 · "+

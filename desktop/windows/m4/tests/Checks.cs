@@ -535,6 +535,44 @@ namespace ProxyPortManager
             Console.WriteLine("PASS entry attribution, ambiguity, trust, encrypted overrides, reload, and rollback");
         }
 #endif
+        void SubscriptionRemovalChecks(string id,string retired)
+        {
+            Action<bool> check=NativeChecks.Assert;
+            string current=view.nodes.Single().id;
+            Execute(JObject.FromObject(new {action="import",name="keep",source=
+                "proxies: [{name: Test-2, type: http, server: keep.example.invalid, port: 8080}, "+
+                "{name: Backup, type: http, server: keep.example.invalid, port: 8081}]"}));
+            var keep=view.nodes.Where(n=>n.providerId!=id).Select(n=>n.id).ToArray();
+            var remove=JObject.FromObject(new {action="removeSubscription",id});
+            Action<int,string,string[]> add=(port,strategy,ids)=>Execute(JObject.FromObject(new {
+                action="savePool",port,ids,strategy,protocol="HTTP",enabled=false,alias="preserve"
+            }));
+            add(29601,"fallback",new[]{current,keep[0]});
+            add(29602,"round-robin",new[]{keep[1],current,keep[0]});
+            add(29603,"select",new[]{keep[0]});
+            add(29604,Rotation,new[]{current,keep[1]});
+            string saved=File.ReadAllText(Local("pools.json"));
+            string before=Files.Json(ports);
+            sessions.Add(29602,new Lease{port=29602,nodeId=keep[1],state="recovery-required"});
+            try { Execute(remove); check(false); }
+            catch(UserError e) { check(e.Message.Contains("29602")); }
+            finally { sessions.Remove(29602); }
+            check(Files.Json(ports)==before && File.ReadAllText(Local("pools.json"))==saved && raw.ContainsKey(current));
+            check(Subs.One("SELECT 1 FROM desktop_restore")==null);
+            Execute(remove);
+            check(!ports.ContainsKey(29600) && !raw.ContainsKey(retired) && !raw.ContainsKey(current));
+            check(SubscriptionNodeIds(id).Count==0 && view.nodes.Select(n=>n.id).SequenceEqual(keep));
+            check((string)ports[29601]["nodeId"]==keep[0] && (string)ports[29601]["strategy"]=="select");
+            check((string)ports[29602]["strategy"]=="round-robin" && ports[29602]["nodeIds"].Values<string>().SequenceEqual(keep.Reverse()));
+            check(JToken.DeepEquals(ports[29603],Files.Parse(before)["29603"]));
+            check((string)ports[29604]["strategy"]=="select" && !(bool)ports[29604]["enabled"]);
+            check(JToken.DeepEquals(Files.Read(Local("pools.json"))["ports"],JObject.FromObject(ports)));
+            check(!File.ReadAllText(Config).Contains(current) && Subs.One("SELECT 1 FROM desktop_restore")==null);
+            Execute(JObject.FromObject(new {action="removeSubscription",id=view.subscriptions.Single().id}));
+            check(ports.Count==0 && raw.Count==0 && !Files.Read(Local("pools.json"))["ports"].HasValues);
+            Console.WriteLine("PASS subscription removal: retired nodes, mixed pools, session protection, rollback and persistence");
+        }
+
         internal void Fixtures(string dir)
         {
             StartAsync(dir,true).GetAwaiter().GetResult();
@@ -579,6 +617,7 @@ namespace ProxyPortManager
             NativeChecks.Assert(Pools().Single().stale && Pools().Single().ids.Single()==rotated);
             NativeChecks.Assert(Subs.One("SELECT 1 FROM desktop_restore")==null);
             Console.WriteLine("PASS server-only rotation follows the unique node, changed credentials stay stale");
+            SubscriptionRemovalChecks(id,rotated);
         }
     }
 }

@@ -38,8 +38,9 @@ export class SubscriptionService {
     const run = async () => {
       try {
         return await this.applyChange(synchronize => this.store.transaction(async () => {
-          const result = await operation()
-          await synchronize?.()
+          const update = {}
+          const result = await operation(update)
+          await synchronize?.(update)
           return result
         }))
       } catch (error) {
@@ -131,11 +132,15 @@ export class SubscriptionService {
   }
 
   async remove(id, validate = async () => {}) {
-    return this.#change(async () => {
+    return this.#change(async update => {
       if (!this.store.get(id)) throw new Error('订阅不存在')
-      await validate()
+      // Include inactive nodes left behind by earlier subscription refreshes.
+      update.removedNodeIds = new Set(this.store.nodeIds(id))
+      await validate(update.removedNodeIds)
       this.store.delete(id)
-    }, error => this.store.recordFailure(id, error.message))
+    }, error => {
+      if (!error.status || error.status >= 500) this.store.recordFailure(id, error.message)
+    })
   }
 
   #activate(id, content, metadata = {}) {

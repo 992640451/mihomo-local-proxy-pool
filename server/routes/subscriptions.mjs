@@ -4,6 +4,7 @@ import { apiError } from '../http/responses.mjs'
 export function registerSubscriptionRoutes(app, {
   subscriptionService,
   subscriptionMode,
+  embeddedCore,
   loadLiveCatalog,
   auditStore,
   mutationGate,
@@ -72,16 +73,13 @@ export function registerSubscriptionRoutes(app, {
   app.delete('/api/subscriptions/:id', mutationGate.mutation(async (req, res) => {
     if (!subscriptionService) return unavailable(req, res)
     try {
-      const nodeIds = new Set(subscriptionService.nodeIds(req.params.id))
-      const catalog = await loadLiveCatalog()
-      const referenced = (catalog.listeners || []).filter(listener => (listener.nodeIds || []).some(id => nodeIds.has(id)))
-      if (referenced.length) return apiError(req, res, { status: 409, code: 'SUBSCRIPTION_IN_USE', message: '订阅仍被端口引用', meta: { ports: referenced.map(item => item.port) } })
-      await subscriptionService.remove(req.params.id, async () => {
-        const current = await loadLiveCatalog()
-        const currentNodeIds = new Set(subscriptionService.nodeIds(req.params.id))
-        if ((current.listeners || []).some(listener => (listener.nodeIds || []).some(id => currentNodeIds.has(id)))) {
-          throw Object.assign(new Error('订阅仍被端口引用'), { status: 409, code: 'SUBSCRIPTION_IN_USE' })
-        }
+      const canWritePorts = req.auth?.type !== 'token' || req.auth.scopes.includes('ports:write')
+      await subscriptionService.remove(req.params.id, async nodeIds => {
+        if (embeddedCore && canWritePorts) return
+        const { listeners = [] } = await loadLiveCatalog()
+        if (!listeners.some(pool => pool.nodeIds?.some(id => nodeIds.has(id)))) return
+        if (!canWritePorts) throw Object.assign(new Error('清理代理池需要 ports:write 权限。'), { status: 403, code: 'INSUFFICIENT_SCOPE' })
+        throw Object.assign(new Error('请先移除外部端口对该订阅的引用。'), { status: 409, code: 'SUBSCRIPTION_IN_USE' })
       })
       recordAudit(auditStore, req, { action: 'subscription.delete', targetType: 'subscription', targetId: req.params.id, message: '已删除订阅' })
       res.status(204).end()

@@ -60,6 +60,7 @@ export class DesktopManager {
       controllerSecret: randomBytes(32).toString('hex'), listenerHost: host, portRanges: firstPort + '-' + (firstPort + 99),
       definitionProvider: () => this.store.definitions({ includeOrphaned: true, includeDisabled: true }),
       dnsSources: () => this.store.activeDnsSources(),
+      isPortBound: port => this.devices.active.some(binding => binding.port === port),
       // No desktop entry monitoring or production client profile reads in M1.
       entrySync: { apply() {} },
     }
@@ -154,7 +155,7 @@ export class DesktopManager {
       await service.create({ name, ...data })
     } else {
       requireValue(service.list().some(item => item.id === id), '订阅不存在。')
-      if (action === 'removeSubscription' || (action === 'enableSubscription' && !input.enabled)) {
+      if (action === 'enableSubscription' && !input.enabled) {
         const ids = new Set(service.nodeIds(id))
         const used = pools.filter(p => p.nodeIds.some(node => ids.has(node)))
         requireValue(!used.length, '请先移除或切换引用此订阅的代理池：' + used.map(p => p.port).join('、'))

@@ -247,7 +247,7 @@ try {
   state = await command('form pool')
   assert.equal(state.pools[0]?.port, port)
   assert.equal(await request(),'first')
-  await command({action:'removeSubscription',id},true)
+  await command({action:'enableSubscription',id,enabled:false},true)
   pool.edit = true
   pool.ids = [ids[1]]
   await command(pool)
@@ -282,11 +282,10 @@ try {
     await once(app,'exit')
   } finally { blocker.close() }
   await launch()
-  await command({action:'removePool',port})
-  await command({action:'enableSubscription',id,enabled:false})
-  await command({action:'enableSubscription',id,enabled:true})
   state = await command({action:'removeSubscription',id})
   assert.equal(state.nodes.length,0)
+  assert.equal(state.pools.length,0)
+  await until(async () => !await listening(port))
   await stop()
   console.log('PASS persistence, port conflict refusal, subscription CRUD, crash and normal cleanup')
 } finally {

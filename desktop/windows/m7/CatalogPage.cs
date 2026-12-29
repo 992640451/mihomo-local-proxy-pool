@@ -68,7 +68,7 @@ namespace ProxyPortManager
             foreach(var sub in state.subscriptions){
                 var sync=Btn("刷新",async()=>await Send(new{action="refreshSubscription",sub.id}));
                 sync.IsEnabled=sub.enabled && sub.remote;
-                var delete=Btn("删除",async()=>{if(Confirm("删除订阅“"+sub.name+"”及其节点？"))await Send(new{action="removeSubscription",sub.id});});
+                var delete=Btn("删除",async()=>{if(ConfirmSubscriptionRemoval(sub))await Send(new{action="removeSubscription",sub.id});});
                 delete.Foreground=Ink("#B33438");
                 var info=Column(Row(new Border(),Pill("优先级 "+sub.priority),Pill(!sub.enabled?"已停用":sub.failed?"刷新失败":"已启用",!sub.enabled?Slate:sub.failed?Orange:Green)),
                     Heading(sub.name),Horizontal(Text(sub.count.ToString(),28,Navy,true),Pad(Text("个节点",13,Slate),8,0)),

@@ -153,6 +153,12 @@ namespace ProxyPortManager
                         !(scopes.Contains("ports:write") && scopes.Contains("subscriptions:write")) :
                         !scopes.Contains(path.Split('/')[0]+":write")))
                     { Reply(stream,403,"令牌权限不足。"); return; }
+                    if(request[0]=="DELETE" && path.StartsWith("subscriptions/") && !scopes.Contains("ports:write"))
+                    {
+                        var ids=SubscriptionNodeIds(path.Substring("subscriptions/".Length));
+                        if(Pools().Any(pool=>pool.ids.Any(ids.Contains)))
+                        { Reply(stream,403,"清理代理池需要 ports:write 权限。"); return; }
+                    }
                     Access.Query("UPDATE api_tokens SET last_used_at=? WHERE id=?",Files.Now,(string)row["id"]);
                     var input=length==0?new JObject():Files.Parse(Encoding.UTF8.GetString(body));
                     bool success=false;

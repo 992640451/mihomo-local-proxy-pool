@@ -9,6 +9,7 @@ import YAML from 'yaml'
 import express from 'express'
 import { SubscriptionStore } from '../server/subscriptions/store.mjs'
 import { SubscriptionService } from '../server/subscriptions/service.mjs'
+import { ProxySessionStore } from '../server/proxySessionStore.mjs'
 import { applyEmbeddedPort, applyEmbeddedSubscriptionChange, ensureEmbeddedCore } from '../server/embeddedCore.mjs'
 import { AuditStore } from '../server/audit/store.mjs'
 import { DiagnosticService } from '../server/diagnostics/service.mjs'
@@ -136,7 +137,7 @@ async function apiFixture(t) {
     sessionStore: { health: () => ({ ok: true }) }, auditStore, loadLiveCatalog })
   let exports = 0
   const app = express(); app.use(requestContext); app.use(express.json())
-  registerSubscriptionRoutes(app, { subscriptionService: f.service, loadLiveCatalog, mutationGate, auditStore })
+  registerSubscriptionRoutes(app, { subscriptionService: f.service, embeddedCore: true, loadLiveCatalog, mutationGate, auditStore })
   registerReliabilityRoutes(app, { diagnosticService, mutationGate, auditStore,
     recoveryService: { create: async () => { exports++; return { recoveryPackage: {}, summary: {} } } } })
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening')
@@ -146,6 +147,64 @@ async function apiFixture(t) {
   })
   return { ...f, auditStore, request, exports: () => exports }
 }
+
+test('DELETE prunes retired and active IDs, keeps other providers and closes empty listeners in one reload', async t => {
+  const { service, request, options, currentCore, onReload } = await apiFixture(t)
+  const sub = await service.create({ name: 'remove', content: config('same') })
+  const retained = await service.create({ name: 'keep', content: config('same') })
+  const backup = await service.create({ name: 'backup', content: config('backup') })
+  const [old] = service.nodeIds(sub.id), [keep] = service.nodeIds(retained.id), [other] = service.nodeIds(backup.id)
+  const apply = (port, nodeIds, strategy = 'select', enabled = true) =>
+    applyEmbeddedPort({ source: '', port, nodeIds, strategy, enabled, protocol: 'HTTP', ...options })
+  await apply(17900, [old])
+  await apply(17901, [old, keep], 'fallback')
+  await apply(17902, [keep])
+  await service.update(sub.id, { content: config('updated') })
+  const current = service.nodeIds(sub.id).find(id => id !== old)
+  await apply(17903, [other, current, keep], 'round-robin')
+  await apply(17904, [current], 'select', false)
+  const sessions = options.proxySessionStore = new ProxySessionStore()
+  t.after(() => sessions.close())
+  await apply(17905, [current, keep], 'session-round-robin')
+  const readPorts = async () => JSON.parse(await readFile(options.statePath, 'utf8')).ports
+  const before = await readPorts()
+  let reloads = 0
+  onReload(() => { reloads++ })
+  assert.equal((await request('/subscriptions/' + sub.id, undefined, 'DELETE')).status, 204)
+  assert.equal(reloads, 1)
+  const ports = await readPorts()
+  assert.deepEqual(Object.keys(ports), ['17901', '17902', '17903', '17905'])
+  assert.deepEqual(ports[17901], { ...before[17901], nodeIds: [keep], nodeId: keep, strategy: 'select' })
+  assert.deepEqual(ports[17902], before[17902])
+  assert.deepEqual(ports[17903], { ...before[17903], nodeIds: [other, keep] })
+  assert.deepEqual(ports[17905], { ...before[17905], nodeIds: [keep], nodeId: keep, strategy: 'select', enabled: false })
+  assert.deepEqual(service.nodeIds(sub.id), [])
+  assert.deepEqual(currentCore().listeners.map(item => item.port), [17901, 17902, 17903])
+  assert.deepEqual(currentCore().proxies.map(item => item.name).sort(), [keep, other].map(id => 'ppm-node-' + id).sort())
+})
+
+test('bound ports, open sessions and rejected reloads leave all subscription pools intact', async t => {
+  const { service, options, store, rejectAll } = await fixture(t)
+  const sub = await service.create({ name: 'remove', content: config() })
+  const [nodeId] = service.nodeIds(sub.id)
+  for (const port of [17910, 17911]) await applyEmbeddedPort({ source: '', port, nodeId, ...options })
+  const previous = await readFile(options.statePath, 'utf8')
+  const configBefore = await readFile(options.configPath, 'utf8')
+  options.isPortBound = port => port === 17911
+  await assert.rejects(service.remove(sub.id), { code: 'SUBSCRIPTION_IN_USE' })
+  options.isPortBound = null
+  const sessions = options.proxySessionStore = new ProxySessionStore()
+  t.after(() => sessions.close())
+  const session = sessions.create(17911, 'test', 'fixture')
+  await assert.rejects(service.remove(sub.id), { code: 'PROXY_SESSION_CONFLICT' })
+  assert.equal(store.get(sub.id).lastError, null)
+  sessions.save({ ...session, state: 'ended' })
+  rejectAll()
+  await assert.rejects(service.remove(sub.id), /回滚失败/)
+  assert.deepEqual(service.nodeIds(sub.id), [nodeId])
+  assert.equal(await readFile(options.statePath, 'utf8'), previous)
+  assert.equal(await readFile(options.configPath, 'utf8'), configBefore)
+})
 
 test('API errors, batch results, stored failures and diagnostic exports never expose malformed YAML secrets', async t => {
   const { request, store, remote, auditStore } = await apiFixture(t)

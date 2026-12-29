@@ -133,7 +133,7 @@ namespace ProxyPortManager
         }
         void WritePools() { Files.Save(Local("pools.json"),new {version=2,ports}); }
 
-        // A restore or subscription refresh spans SQLite and a JSON file. Commit the intended pool
+        // A restore or subscription change spans SQLite and a JSON file. Commit the intended pool
         // state in the same SQLite transaction as the new subscriptions. If
         // interrupted after COMMIT, the next startup finishes the JSON write.
         void StagePoolCommit()

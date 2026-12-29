@@ -137,6 +137,8 @@ test('v1 subscription/port management, encrypted export and guarded apply satisf
   await validated('/ports/17900', 'PortResult', { method: 'PUT', body: { nodeIds: [catalog.nodes[0].id], protocol: 'HTTP' } })
   await validated('/ports', 'Ports')
   await validated('/ports/17900/verify', 'Verification', { method: 'POST', body: { attempts: 2 } })
+  assert.equal((await f.request(`/v1/subscriptions/${subscription.id}`, { secret: subscriptionToken.secret, method: 'DELETE' })).status, 403)
+  // This fixture has an external catalog with no transactional core writer.
   assert.equal((await f.request(`/v1/subscriptions/${subscription.id}`, { secret: admin.secret, method: 'DELETE' })).status, 409)
   const backup = await validated('/config/export', 'RecoveryPackage', { method: 'POST', body: { password: 'test-password' } })
   assert.equal(JSON.stringify(backup).includes('fixture-node-secret'), false)

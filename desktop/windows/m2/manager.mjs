@@ -43,6 +43,8 @@ export class DesktopManager extends Base {
     this.store = this.stores.subscriptionStore
     this.services = await createServices(this.config,this.stores)
     this.services.deviceService = this.devices
+    this.services.coreOptions.isPortBound = port =>
+      this.devices.active.some(binding => binding.port === port) || Boolean(this.stores.roxyStore.binding(port))
     Object.assign(o, this.services.coreOptions)
     this.sessions = this.stores.proxySessionStore
     this.roxy = this.services.roxyService

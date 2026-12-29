@@ -253,7 +253,12 @@ export function SubscriptionsPage({ catalog, refresh, createProxy }) {
                 className="button danger"
                 disabled={Boolean(busy)}
                 onClick={() => {
-                  if (window.confirm(`确定删除订阅“${item.name}”吗？`)) remove(item.id);
+                  const confirmed = window.confirm(
+                    `删除订阅“${item.name}”及其全部节点？\n\n` +
+                    "将从所有代理池移除这些节点，删除清空的代理池并释放端口。其他订阅的节点会保留。\n" +
+                    "只剩一个节点的代理池将改为固定使用该节点，会话轮换池还会停用。"
+                  );
+                  if (confirmed) remove(item.id);
                 }}
               >
                 删除

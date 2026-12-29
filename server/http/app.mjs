@@ -67,7 +67,7 @@ export function createApp(config, stores, services) {
   const api = versionedRegistrar(app, { auditStore })
   registerAutomationRoutes(api, { recoveryService, loadLiveCatalog, auditStore, mutationGate })
   registerObservationRoutes(api, { service: observationService, store: observationStore, auditStore, mutationGate })
-  registerSubscriptionRoutes(api, { subscriptionService, subscriptionMode, loadLiveCatalog, auditStore, mutationGate })
+  registerSubscriptionRoutes(api, { subscriptionService, subscriptionMode, embeddedCore, loadLiveCatalog, auditStore, mutationGate })
   registerRuntimeRoute(api, { startedAt, appVersion, buildInfo, embeddedCore, embeddedCoreStatus, loadLiveCatalog })
   registerAuditRoutes(api, { auditStore, mutationGate })
   registerReliabilityRoutes(api, { recoveryService, diagnosticService, auditStore, mutationGate })

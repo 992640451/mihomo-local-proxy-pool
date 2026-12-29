@@ -15,6 +15,8 @@ Configure administrator authentication, sign in through the browser, and open **
 | `ports:write` | Includes read; create/replace, delete, and actively verify port pools |
 | Both write scopes | Also export credential-containing encrypted configuration, plan and apply restores |
 
+`DELETE /api/v1/subscriptions/{id}` removes the subscription and its nodes. Updating managed pools also requires `ports:write`. Empty pools are deleted. Other pools retain the remaining nodes in order. A pool with one node left switches to `select` and is also disabled if it previously required a session. An open session, device binding or browser binding on an affected port blocks the entire deletion with HTTP 409.
+
 Tokens cannot manage other tokens, clear audit history, or call UI-only endpoints. Cross-origin writes remain subject to Origin checks. Configuration backups contain subscription URLs and node credentials, so both management scopes are required even though the backup is encrypted. Scopes apply to the whole instance, not individual subscriptions or ports. Subscription writes may reload the core and affect dependent ports.
 
 The server stores only SHA-256 digests in `api-tokens.sqlite`, normally beside subscription/session databases. Override the path with `API_TOKEN_DB`. Without a persistent directory, the default is in-memory and tokens are lost on restart; Docker and portable deployments persist them by default. Changing the administrator account, password hash, or `AUTH_SESSION_VERSION` invalidates old tokens.

@@ -11,6 +11,13 @@ namespace ProxyPortManager
     {
         bool modal;
 
+        bool ConfirmSubscriptionRemoval(Subscription sub)
+        {
+            return Confirm("删除订阅“"+sub.name+"”及其全部节点？\n\n"+
+                "将从所有代理池移除这些节点，删除清空的代理池并释放端口。其他订阅的节点会保留。\n"+
+                "只剩一个节点的代理池将改为固定使用该节点，会话轮换池还会停用。");
+        }
+
         bool Confirm(string question)
         {
             modal = true;

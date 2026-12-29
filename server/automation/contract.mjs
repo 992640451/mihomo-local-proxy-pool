@@ -8,7 +8,7 @@ export const API_OPERATIONS = [
   ['get', '/subscriptions', 'listSubscriptions', '列出订阅（URL 脱敏）', ['read'], null, 'Subscriptions'],
   ['post', '/subscriptions', 'createSubscription', '导入订阅', ['subscriptions:write'], 'SubscriptionCreate', 'Subscription', 201],
   ['patch', '/subscriptions/:id', 'updateSubscription', '更新订阅', ['subscriptions:write'], 'SubscriptionPatch', 'Subscription'],
-  ['delete', '/subscriptions/:id', 'deleteSubscription', '删除未被端口引用的订阅', ['subscriptions:write'], null, null, 204],
+  ['delete', '/subscriptions/:id', 'deleteSubscription', '删除订阅及节点，清理受管代理池时还需 ports:write 权限', ['subscriptions:write'], null, null, 204],
   ['post', '/subscriptions/:id/refresh', 'refreshSubscription', '刷新一个远程订阅', ['subscriptions:write'], null, 'Subscription'],
   ['post', '/subscriptions/refresh-all', 'refreshSubscriptions', '刷新所有启用的远程订阅（逐项返回结果）', ['subscriptions:write'], null, 'RefreshResults'],
   ['get', '/ports', 'listPorts', '列出端口配置', ['read'], null, 'Ports'],
