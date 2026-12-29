@@ -8,6 +8,8 @@ import path from 'node:path'
 import YAML from 'yaml'
 import express from 'express'
 import { ProxySessionStore } from '../server/proxySessionStore.mjs'
+import { RoxyIntegrationService } from '../server/browser/roxyService.mjs'
+import { RoxyIntegrationStore } from '../server/browser/roxyStore.mjs'
 import { ensureEmbeddedCore, applyEmbeddedPort, deleteEmbeddedPort, startEmbeddedProxySession, endEmbeddedProxySession,
   getEmbeddedProxySession, syncEmbeddedCore, embeddedListeners, restoreEmbeddedCoreState, applyEmbeddedSubscriptionChange } from '../server/embeddedCore.mjs'
 import { registerPortRoutes } from '../server/routes/ports.mjs'
@@ -74,6 +76,42 @@ test('sessions rotate A/B/C/A, remain pinned across reads/reloads, and refuse st
   }
   assert.equal((await f.start('launch-0')).state, 'ended')
   await assert.rejects(() => startEmbeddedProxySession('', 17900, { launchId: 'launch-0', profileId: 'different' }, f.options), { code: 'PROXY_SESSION_CONFLICT' })
+})
+
+for (const target of ['port', 'subscription']) test(`deleting a ${target} drains the bound browser and stops monitoring without closing the window`, async t => {
+  const f = await fixture(t)
+  const store = new RoxyIntegrationStore({ masterKey: 'test-browser-master-key-123456' })
+  const browser = new RoxyIntegrationService({ store, proxySessionStore: f.store(), monitorIntervalMs: 60000 })
+  t.after(async () => { await browser.stop(); store.close() })
+  store.saveConfig({ apiPort: 50000, apiKey: 'fixture' })
+  store.saveBinding(17900, { workspaceId: 'team', dirId: 'one' })
+  store.saveBinding(17901, { workspaceId: 'team', dirId: 'other' })
+  const disconnected = []
+  f.options.deviceService = { disconnectPorts: async ports => disconnected.push(...ports) }
+  f.options.browserService = browser
+  await startEmbeddedProxySession('', 17900, { launchId: 'test-browser', profileId: 'roxy:team:one' }, f.options)
+  await browser.resume()
+  assert.ok(browser.binding(17900).run)
+  f.connections.set('browser', { id: 'browser', chains: ['PPM-17900'] })
+  f.connections.set('other', { id: 'other', chains: ['PPM-17901'] })
+  if (target === 'port') {
+    await deleteEmbeddedPort({ source: '', ...f.options, port: 17900 })
+    assert.equal(f.group(), undefined)
+  } else {
+    await applyEmbeddedSubscriptionChange('', async (sync, prepareRemoval) => {
+      await prepareRemoval(new Set(['a']))
+      f.definitions.shift()
+      await sync()
+    }, f.options)
+    assert.equal(f.group().now, 'REJECT')
+    assert.deepEqual((await embeddedListeners('', f.options))[0].nodeIds, ['b', 'c'])
+  }
+  assert.deepEqual(disconnected, [17900])
+  assert.deepEqual([...f.connections.keys()], ['other'])
+  assert.equal(f.store().current(17900), null)
+  assert.equal(browser.binding(17900).run, null)
+  assert.equal(store.binding(17900), null)
+  assert.equal(store.binding(17901).dirId, 'other')
 })
 
 test('parallel starts grant exactly one lease; active sessions guard port mutation and subscription activation', async t => {

@@ -78,7 +78,8 @@ function defaultOptions(options = {}) {
     entrySync: options.entrySync,
     definitionProvider: typeof options.definitionProvider === 'function' ? options.definitionProvider : null,
     proxySessionStore: options.proxySessionStore || null,
-    isPortBound: options.isPortBound,
+    deviceService: options.deviceService,
+    browserService: options.browserService,
   }
 }
 
@@ -251,15 +252,37 @@ export function syncEmbeddedCore(source, rawOptions = {}) {
   })
 }
 
-function removeSubscriptionNodes(state, removedNodeIds, options) {
+// Already inside the core mutation queue. End only the session owned by the
+// bound browser, without queueing another mutation behind this one.
+async function endBoundSessions(source, ports, options) {
+  const sessions = []
+  for (const port of ports) {
+    const session = options.proxySessionStore?.current(port)
+    if (!session) continue
+    if (!options.browserService?.ownsSession(port, session)) {
+      throw sessionError(`请先结束端口 ${port} 的独立代理会话。`)
+    }
+    sessions.push(session)
+  }
+  for (const session of sessions) {
+    await finishProxySession(await sessionContext(source, session.port, options), session.sessionId)
+  }
+}
+
+async function releaseBindings(ports, options) {
+  if (!ports.size) return
+  await options.deviceService?.disconnectPorts(ports)
+  if (options.browserService) {
+    for (const port of ports) await options.browserService.deleteBinding(port)
+  }
+}
+
+function removeSubscriptionNodes(state, removedNodeIds) {
+  const affected = new Set()
   for (const [key, pool] of Object.entries(state.ports)) {
     const nodeIds = pool.nodeIds.filter(id => !removedNodeIds.has(id))
     if (nodeIds.length === pool.nodeIds.length) continue
-    const port = Number(key)
-    options.proxySessionStore?.assertIdle(port)
-    if (options.isPortBound?.(port)) {
-      throw Object.assign(new Error(`请先解除端口 ${port} 的设备或浏览器绑定。`), { status: 409, code: 'SUBSCRIPTION_IN_USE' })
-    }
+    affected.add(Number(key))
     if (!nodeIds.length) {
       delete state.ports[key]
       continue
@@ -272,6 +295,7 @@ function removeSubscriptionNodes(state, removedNodeIds, options) {
       pool.strategy = 'select'
     }
   }
+  return affected
 }
 
 // Subscription activation and port writes share one queue: a rejected candidate
@@ -279,13 +303,20 @@ function removeSubscriptionNodes(state, removedNodeIds, options) {
 export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {}) {
   return serializeMutation(async () => {
     const options = defaultOptions(rawOptions)
-    const previous = await Promise.all([options.statePath, options.configPath].map(async filename => {
-      try { return await readFile(filename, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
-    }))
+    let previous, removalState, affected
+    const prepareRemoval = async nodeIds => {
+      removalState = await readState(options) || emptyState()
+      affected = removeSubscriptionNodes(removalState, nodeIds)
+      await endBoundSessions(source, affected, options)
+    }
     let touched = false, entryOnly = false
     try {
       return await change(async (update = {}) => {
         if (!options.controllerUrl) throw new Error('Mihomo Controller 未配置，不能确认订阅配置有效')
+        // Rollback must not reopen a browser session that was already drained.
+        previous = await Promise.all([options.statePath, options.configPath].map(async filename => {
+          try { return await readFile(filename, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
+        }))
         // Entry rotation must not regenerate DNS, proxy groups or listeners.
         // Keep the original state file and update only the chosen destinations.
         if (update.nodeIds) {
@@ -301,11 +332,11 @@ export function applyEmbeddedSubscriptionChange(source, change, rawOptions = {})
           await reloadCore(options, false)
           return
         }
-        const state = await readState(options) || emptyState()
-        if (update.removedNodeIds) removeSubscriptionNodes(state, update.removedNodeIds, options)
+        const state = removalState || await readState(options) || emptyState()
         touched = true
         await persist(source, state, options, true)
-      })
+        if (affected) await releaseBindings(affected, options)
+      }, prepareRemoval)
     } catch (error) {
       if (touched) {
         const failures = []
@@ -469,12 +500,14 @@ async function deleteEmbeddedPortMutation({ source, port, ...rawOptions }) {
   const numericPort = Number(port)
   if (!Number.isInteger(numericPort) || numericPort < 1024 || numericPort > 65535) throw new Error('端口必须是 1024–65535 的整数')
   const options = defaultOptions(rawOptions), previousState = await readState(options) || emptyState()
-  options.proxySessionStore?.assertIdle(numericPort)
   if (!Object.prototype.hasOwnProperty.call(previousState.ports, String(numericPort))) return { port: numericPort, removed: false, embeddedCore: true, reloaded: false, reloadRequired: false }
+  const affected = new Set([numericPort])
+  await endBoundSessions(source, affected, options)
   const previousConfig = await exists(options.configPath) ? await readFile(options.configPath, 'utf8') : null
   const nextState = structuredClone(previousState); delete nextState.ports[String(numericPort)]
   try {
     const result = await persist(source, nextState, options, true)
+    await releaseBindings(affected, options)
     return { port: numericPort, removed: true, listenerRemoved: true, overrideRemoved: false, embeddedCore: true, reloaded: result.reloaded, reloadRequired: result.reloadRequired }
   } catch (error) {
     await atomicWrite(options.statePath, `${JSON.stringify(previousState, null, 2)}\n`).catch(() => {})

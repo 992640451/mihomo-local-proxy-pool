@@ -303,8 +303,8 @@ namespace ProxyPortManager
                 actionsList.Add(Option("查看入口详情 · "+entry.name,async()=>{page=5;await Send(new{action="entry",entry.id});}));
             var change=Option("修改代理 / 切换节点",()=>EditPool(p));
             var toggle=Option(p.enabled?"停用":"启用",async()=>await Send(new{action="savePool",p.port,p.ids,p.strategy,p.protocol,enabled=!p.enabled,edit=true}));
-            var delete=Option("删除代理",async()=>{if(Confirm("删除端口 "+p.port+" 的代理池？"))await Send(new{action="removePool",p.port});});
-            edit.IsEnabled=change.IsEnabled=toggle.IsEnabled=delete.IsEnabled=String.IsNullOrEmpty(p.session) &&
+            var delete=Option("删除代理",async()=>{if(ConfirmPoolRemoval(p.port))await Send(new{action="removePool",p.port});});
+            edit.IsEnabled=change.IsEnabled=toggle.IsEnabled=String.IsNullOrEmpty(p.session) &&
                 String.IsNullOrEmpty(p.browser) && !state.devices.Any(d=>d.port==p.port);
             actionsList.AddRange(new[]{Option("重命名",()=>Rename(p)),change,verifyExit,toggle,delete});
             Drop(more,actionsList.ToArray());

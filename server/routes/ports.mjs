@@ -74,7 +74,10 @@ export function registerPortRoutes(app, {
     try {
       const deletePort = embeddedCore ? deleteEmbeddedPort : deleteMihomoPort
       const result = await deletePort({ source: defaultConfigDir(), port: req.params.port, ...coreOptions })
-      if (result.removed && browserService) await browserService.deleteBinding(req.params.port)
+      if (result.removed && !embeddedCore) {
+        await coreOptions?.deviceService?.disconnectPorts(new Set([Number(req.params.port)]))
+        await browserService?.deleteBinding(req.params.port)
+      }
       recordAudit(auditStore, req, { action: 'port.delete', targetType: 'port', targetId: req.params.port, message: result.removed ? `已删除端口 ${req.params.port}` : `端口 ${req.params.port} 不存在`, metadata: { removed: result.removed } })
       res.set('Cache-Control', 'no-store').json(result)
     } catch (error) {

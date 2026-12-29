@@ -76,12 +76,22 @@ export class RoxyIntegrationService {
     const windows = await this.client().listWindows(candidate)
     const selected = windows.find(item => item.dirId === String(candidate.dirId || ''))
     if (!selected) throw roxyError('所选 Roxy 窗口已不存在，请重新读取窗口列表', 'ROXY_WINDOW_NOT_FOUND', 404)
+    // The pool can be removed while Roxy is listing windows.
+    await this.#sessionListener(port)
     return this.store.saveBinding(listener.port, { ...candidate, ...selected, projectId: candidate.projectId || selected.projectId })
   }
 
   async deleteBinding(port) {
     if (this.proxySessionStore?.current(Number(port))) throw roxyError('端口正在使用中，不能解除浏览器绑定', 'PROXY_SESSION_CONFLICT', 409)
-    return { port: Number(port), removed: this.store.deleteBinding(port) }
+    const removed = this.store.deleteBinding(port)
+    this.monitors.get(Number(port))?.controller.abort()
+    this.monitors.delete(Number(port))
+    return { port: Number(port), removed }
+  }
+
+  ownsSession(port, session) {
+    const binding = this.store.binding(port)
+    return Boolean(binding && session.profileId === `roxy:${binding.workspaceId}:${binding.dirId}`)
   }
 
   async start(port) {
@@ -99,6 +109,10 @@ export class RoxyIntegrationService {
     if (await client.running(binding.dirId)) throw roxyError('所选 Roxy 窗口已经打开，请先关闭后从管理页面启动', 'ROXY_WINDOW_RUNNING', 409)
 
     const session = await this.startSession(numericPort, { launchId: randomUUID(), profileId })
+    if (!this.ownsSession(numericPort, session.session)) {
+      await this.endSession(numericPort, session.session.sessionId)
+      throw roxyError('浏览器绑定已变更，请刷新后重试。', 'ROXY_BINDING_CHANGED', 409)
+    }
     let opened = false
     try {
       if (binding.syncProxy) await client.setProxy(binding, { port: numericPort, protocol: listener.protocol })
@@ -138,6 +152,7 @@ export class RoxyIntegrationService {
 
   #monitor(binding, sessionId, observed) {
     const port = Number(binding.port), existing = this.monitors.get(port)
+    if (this.proxySessionStore?.current(port)?.sessionId !== sessionId) return
     if (existing?.sessionId === sessionId) return
     existing?.controller.abort()
     const controller = new AbortController()
@@ -150,6 +165,7 @@ export class RoxyIntegrationService {
         if (controller.signal.aborted || this.stopping) break
         try {
           const running = await this.client().running(binding.dirId)
+          if (controller.signal.aborted) break
           monitor.publicState = { state: running ? 'running' : 'checking', sessionId, lastCheckedAt: Date.now(), error: null }
           if (running) { hasObserved = true; absent = 0; continue }
           absent++

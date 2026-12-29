@@ -168,10 +168,15 @@ test('DELETE prunes retired and active IDs, keeps other providers and closes emp
   await apply(17905, [current, keep], 'session-round-robin')
   const readPorts = async () => JSON.parse(await readFile(options.statePath, 'utf8')).ports
   const before = await readPorts()
+  const disconnected = [], unbound = []
+  options.deviceService = { disconnectPorts: async ports => disconnected.push(...ports) }
+  options.browserService = { deleteBinding: async port => unbound.push(port) }
   let reloads = 0
   onReload(() => { reloads++ })
   assert.equal((await request('/subscriptions/' + sub.id, undefined, 'DELETE')).status, 204)
   assert.equal(reloads, 1)
+  assert.deepEqual(disconnected, [17900, 17901, 17903, 17904, 17905])
+  assert.deepEqual(unbound, disconnected)
   const ports = await readPorts()
   assert.deepEqual(Object.keys(ports), ['17901', '17902', '17903', '17905'])
   assert.deepEqual(ports[17901], { ...before[17901], nodeIds: [keep], nodeId: keep, strategy: 'select' })
@@ -183,16 +188,15 @@ test('DELETE prunes retired and active IDs, keeps other providers and closes emp
   assert.deepEqual(currentCore().proxies.map(item => item.name).sort(), [keep, other].map(id => 'ppm-node-' + id).sort())
 })
 
-test('bound ports, open sessions and rejected reloads leave all subscription pools intact', async t => {
+test('independent sessions and rejected reloads leave subscription pools and bindings intact', async t => {
   const { service, options, store, rejectAll } = await fixture(t)
   const sub = await service.create({ name: 'remove', content: config() })
   const [nodeId] = service.nodeIds(sub.id)
   for (const port of [17910, 17911]) await applyEmbeddedPort({ source: '', port, nodeId, ...options })
   const previous = await readFile(options.statePath, 'utf8')
   const configBefore = await readFile(options.configPath, 'utf8')
-  options.isPortBound = port => port === 17911
-  await assert.rejects(service.remove(sub.id), { code: 'SUBSCRIPTION_IN_USE' })
-  options.isPortBound = null
+  let disconnected = false
+  options.deviceService = { disconnectPorts: async () => { disconnected = true } }
   const sessions = options.proxySessionStore = new ProxySessionStore()
   t.after(() => sessions.close())
   const session = sessions.create(17911, 'test', 'fixture')
@@ -202,6 +206,7 @@ test('bound ports, open sessions and rejected reloads leave all subscription poo
   rejectAll()
   await assert.rejects(service.remove(sub.id), /回滚失败/)
   assert.deepEqual(service.nodeIds(sub.id), [nodeId])
+  assert.equal(disconnected, false)
   assert.equal(await readFile(options.statePath, 'utf8'), previous)
   assert.equal(await readFile(options.configPath, 'utf8'), configBefore)
 })

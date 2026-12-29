@@ -43,8 +43,7 @@ export class DesktopManager extends Base {
     this.store = this.stores.subscriptionStore
     this.services = await createServices(this.config,this.stores)
     this.services.deviceService = this.devices
-    this.services.coreOptions.isPortBound = port =>
-      this.devices.active.some(binding => binding.port === port) || Boolean(this.stores.roxyStore.binding(port))
+    this.services.coreOptions.deviceService = this.devices
     Object.assign(o, this.services.coreOptions)
     this.sessions = this.stores.proxySessionStore
     this.roxy = this.services.roxyService
@@ -141,7 +140,7 @@ export class DesktopManager extends Base {
   async command(input) {
     const { action, port, id } = input
     switch (action) {
-      case 'savePool': case 'removePool':
+      case 'savePool':
         requireValue(!this.stores.roxyStore.binding(port), '请先解除浏览器绑定。')
         break
       case 'begin':

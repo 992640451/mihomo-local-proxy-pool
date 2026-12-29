@@ -238,7 +238,7 @@ namespace ProxyPortManager
                     actions.Add(Btn(p.enabled ? "停用" : "启用", async () => await Send(new {
                         action = "savePool", p.port, p.ids, p.strategy, p.protocol, enabled = !p.enabled, edit = true })));
                     actions.Add(Btn("删除", async () => {
-                        if (Confirm("删除端口 " + p.port + " 的代理池？")) await Send(new { action = "removePool", p.port });
+                        if (ConfirmPoolRemoval(p.port)) await Send(new { action = "removePool", p.port });
                     }));
                 }
                 var line = Column(Row(Column(Title(p.Address),label), actions.ToArray()));

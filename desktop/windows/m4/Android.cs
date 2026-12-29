@@ -290,6 +290,10 @@ namespace ProxyPortManager
         internal int Count { get { return journal.Count; } }
         internal string Error { get; private set; }
         internal bool Bound(int port) { return journal.Values.Any(b=>b.port==port); }
+        internal string[] BoundDevices(HashSet<int> ports)
+        {
+            return journal.Values.Where(b=>ports.Contains(b.port)).Select(b=>b.deviceId).ToArray();
+        }
         static bool Clear(string value) { return value=="" || value==":0" || value=="null"; }
         string Current(Device d) { return adb.Shell(d.serial,"settings get global http_proxy"); }
         string Target(Device d,int port)

@@ -218,6 +218,40 @@ test('disconnect while offline persists cleanup until the device returns', async
   assert.equal(f.store.bindings[f.device.id].phase, 'disconnected')
 })
 
+test('port removal restores the previous device proxy and forgets only matching bindings', async t => {
+  const f = await fixture(t, { previous: '127.0.0.1:17903' })
+  await f.service.connect(f.device.id, 17900)
+  await f.service.disconnectPorts(new Set([17901]))
+  assert.equal(f.target, 'tcp:17900')
+  await f.service.disconnectPorts(new Set([17900]))
+  assert.equal(f.target, null)
+  assert.equal(f.proxy, '127.0.0.1:17903')
+  assert.deepEqual(f.store.bindings, {})
+})
+
+test('deletion cancels queued access and completes offline cleanup across restart', async t => {
+  const f = await fixture(t)
+  const id = f.device.id
+  await f.service.connect(id, 17900)
+  f.setOnline(false)
+  await f.service.disconnect(id)
+  await f.service.connect(id, 17901)
+  assert.equal(f.store.bindings[id].nextPort, 17901)
+  await f.service.disconnectPorts(new Set([17901]))
+  assert.equal(f.store.bindings[id].nextPort, undefined)
+  await f.service.disconnectPorts(new Set([17900]))
+  const store = new DeviceStore(f.store.filename)
+  await store.initialize()
+  f.service.store = store
+  assert.equal(store.bindings[id].enabled, false)
+  assert.equal(store.bindings[id].phase, 'disconnecting')
+  f.setOnline(true)
+  await f.service.reconcile()
+  assert.equal(f.proxy, 'null')
+  assert.equal(f.target, null)
+  assert.deepEqual(store.bindings, {})
+})
+
 test('bridge outage keeps cleanup pending across restart until the bridge returns', async t => {
   const f = await fixture(t, { previous: ':0' })
   await f.service.connect(f.device.id, 17900)

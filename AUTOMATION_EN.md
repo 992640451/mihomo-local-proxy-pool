@@ -15,7 +15,9 @@ Configure administrator authentication, sign in through the browser, and open **
 | `ports:write` | Includes read; create/replace, delete, and actively verify port pools |
 | Both write scopes | Also export credential-containing encrypted configuration, plan and apply restores |
 
-`DELETE /api/v1/subscriptions/{id}` removes the subscription and its nodes. Updating managed pools also requires `ports:write`. Empty pools are deleted. Other pools retain the remaining nodes in order. A pool with one node left switches to `select` and is also disabled if it previously required a session. An open session, device binding or browser binding on an affected port blocks the entire deletion with HTTP 409.
+`DELETE /api/v1/subscriptions/{id}` removes the subscription and its nodes. Updating managed pools also requires `ports:write`. Empty pools are deleted. Other pools retain the remaining nodes in order. A pool with one node left switches to `select` and is also disabled if it previously required a session.
+
+Deleting a subscription or port disconnects devices on affected ports, cancels queued connections to those ports, ends associated Roxy sessions and removes browser bindings. Offline devices finish restoring their settings when they reconnect. Browser windows stay open and their saved proxy settings remain unchanged. An independent session unrelated to a browser binding still blocks deletion with HTTP 409.
 
 Tokens cannot manage other tokens, clear audit history, or call UI-only endpoints. Cross-origin writes remain subject to Origin checks. Configuration backups contain subscription URLs and node credentials, so both management scopes are required even though the backup is encrypted. Scopes apply to the whole instance, not individual subscriptions or ports. Subscription writes may reload the core and affect dependent ports.
 

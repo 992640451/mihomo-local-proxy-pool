@@ -67,7 +67,7 @@ export class DeviceService {
     return {
       supported: this.supported, discoveryError, recovering,
       devices: this.devices.map(({ bootId, ...item }) => item), pools,
-      bindings: Object.values(this.store.bindings).map(({ previousProxy, tunnelKey, ...binding }) => {
+      bindings: Object.values(this.store.bindings).map(({ previousProxy, tunnelKey, forgetAfterRestore, ...binding }) => {
         if (binding.enabled && !this.devices.some(device => device.id === binding.deviceId && device.state === 'device')) {
           return { ...binding, state: 'waiting' }
         }
@@ -120,7 +120,8 @@ export class DeviceService {
   async saveBinding(binding) {
     const id = binding.deviceId
     const previous = this.store.bindings[id]
-    this.store.bindings[id] = binding
+    if (binding.forgetAfterRestore && binding.phase === 'disconnected' && !binding.enabled) delete this.store.bindings[id]
+    else this.store.bindings[id] = binding
     try { await this.store.save() }
     catch (error) {
       if (previous) this.store.bindings[id] = previous
@@ -216,6 +217,7 @@ export class DeviceService {
     if (nextPort) {
       restored.port = nextPort
       restored.enabled = true
+      delete restored.forgetAfterRestore
     }
     await this.saveBinding(restored)
     this.statuses.set(binding.deviceId, { state: restored.enabled ? 'waiting' : 'disconnected' })
@@ -225,10 +227,35 @@ export class DeviceService {
     const state = this.store.bindings[id].nextPort ? 'queued' : 'restore-required'
     this.statuses.set(id, { state, error: reason ? `尚未确认断开，设备可能仍在使用代理。恢复连接后会自动重试。${reason}` : null })
   }
+  // Keep restoration data until Android confirms cleanup, even across a restart.
+  disconnectPorts(ports) { return this.exclusive(async () => {
+    for (const existing of Object.values(this.store.bindings)) {
+      const affected = ports.has(existing.port)
+      const cancelNext = ports.has(existing.nextPort)
+      if (!affected && !cancelNext) continue
+      const binding = { ...existing }
+      if (cancelNext) delete binding.nextPort
+      // A queued move to an unrelated port must still finish after restoration.
+      if (binding.nextPort) continue
+      if (!affected) {
+        await this.saveBinding(binding)
+        this.pendingRestore(binding.deviceId)
+        continue
+      }
+      binding.forgetAfterRestore = true
+      if (binding.phase === 'disconnected') await this.saveBinding({ ...binding, enabled: false })
+      else await this.disconnectBinding(binding)
+    }
+  }) }
   disconnect(id) { return this.exclusive(async () => {
     const existing = this.store.bindings[id]
     if (!existing) throw deviceError('设备尚未接入。', 'DEVICE_BINDING_NOT_FOUND', 404)
-    const binding = { ...existing, enabled: false, phase: 'disconnecting' }
+    return this.disconnectBinding({ ...existing })
+  }) }
+  async disconnectBinding(binding) {
+    const id = binding.deviceId
+    binding.enabled = false
+    binding.phase = 'disconnecting'
     delete binding.nextPort
     await this.saveBinding(binding)
     this.pendingRestore(id)
@@ -241,10 +268,11 @@ export class DeviceService {
     } catch (error) {
       if (temporarilyUnavailable(error)) return { disconnected: false, pending: true }
       this.pendingRestore(id, error.message)
+      if (binding.forgetAfterRestore) return { disconnected: false, pending: true }
       throw error
     }
     return { disconnected: false, pending: true }
-  }) }
+  }
   diagnose(id, port, mode) { return this.exclusive(async () => {
     const binding = this.store.bindings[id]
     if (binding?.mode === 'tun' && binding.phase !== 'disconnected') throw deviceError('整机模式请使用「验证整机出口」。', 'TUN_ACTIVE')

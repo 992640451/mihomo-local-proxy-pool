@@ -135,7 +135,10 @@ export function usePortActions({ drawer, setPorts, onSaved, saveAlias }) {
     }
   };
   const remove = async (p) => {
-    if (!window.confirm(`确定删除端口 ${p.port} 的代理配置吗？`)) return;
+    if (!window.confirm(
+      `确定删除端口 ${p.port} 的代理配置吗？\n\n` +
+      "将自动断开设备、结束关联的浏览器会话并解绑，浏览器窗口会保留。离线设备上线后继续恢复原设置。"
+    )) return;
     setDeleting(p.id);
     setApplyError("");
     try {

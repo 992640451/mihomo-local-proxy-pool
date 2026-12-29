@@ -329,7 +329,7 @@ export function PortsPage({ home, ports, setPorts, catalog, runtime, navigate, o
                         </button>
                         <button
                           className="delete"
-                          disabled={locked || !!p.proxySession}
+                          disabled={locked}
                           onClick={() => remove(p)}
                         >
                           删除代理

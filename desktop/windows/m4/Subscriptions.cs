@@ -329,11 +329,6 @@ namespace ProxyPortManager
                 var ids=pool.ids.Where(id=>!removed.Contains(id)).ToArray();
                 if(ids.Length==pool.ids.Length) continue;
                 int port=pool.port;
-                Require(!sessions.ContainsKey(port),"请先结束端口 "+port+" 的代理会话。");
-                Require(!bindings.ContainsKey(port) && !devices.Bound(port),"请先解除端口 "+port+" 的设备或浏览器绑定。");
-#if M7
-                Require(!reconnects.Values.Any(p=>p.port==port),"请先取消端口 "+port+" 的排队接入。");
-#endif
                 originals.Add(port,ports[port]);
                 if(ids.Length==0)
                 {
@@ -362,6 +357,8 @@ namespace ProxyPortManager
             else Require(view.subscriptions.Any(s=>s.id==id),"订阅不存在。");
             if(create || action=="renameSubscription" || input["name"]!=null) Require(name.Length>0 && name.Length<=128,"请填写有效的订阅名称。");
             var used=SubscriptionNodeIds(id);
+            if(action=="removeSubscription")
+                EndBoundSessions(Pools().Where(pool=>pool.ids.Any(used.Contains)).Select(pool=>pool.port));
             if((action=="enableSubscription" || patch) && (bool?)input["enabled"]==false)
                 Require(!Pools().Any(p=>p.ids.Any(used.Contains)),"请先移除引用此订阅的代理池。");
             if(refresh || patch && previewContent!=null) Require(!sessions.Values.Any(s=>used.Contains(s.nodeId)),"请先结束使用该订阅的会话。");
@@ -409,6 +406,7 @@ namespace ProxyPortManager
                     if(originals.Count>0) StagePoolCommit();
                     reloaded=true;
                     Reload();
+                    if(action=="removeSubscription") ReleaseBindings(new HashSet<int>(originals.Keys));
                 });
             }
             catch

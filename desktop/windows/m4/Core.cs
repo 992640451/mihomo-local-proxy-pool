@@ -304,19 +304,60 @@ namespace ProxyPortManager
                 if(options[limit.key]!=null) Require((int)options[limit.key]>=limit.min && (int)options[limit.key]<=limit.max,"策略参数超出范围。");
         }
 
+        void EndBoundSessions(IEnumerable<int> affected)
+        {
+            // Check the entire selection before ending any browser session.
+            var active=affected.Where(sessions.ContainsKey).ToArray();
+            foreach(int port in active)
+            {
+                JObject binding;
+                Require(bindings.TryGetValue(port,out binding) && sessions[port].profileId==(string)binding["dir_id"],
+                    "请先结束端口 "+port+" 的独立代理会话。");
+            }
+            foreach(int port in active) End(port,sessions[port].sessionId);
+        }
+
+        void ReleaseBindings(HashSet<int> affected)
+        {
+            if(affected.Count==0) return;
+#if M7
+            foreach(var id in reconnects.Where(pair=>affected.Contains(pair.Value.port)).Select(pair=>pair.Key).ToArray())
+                reconnects.Remove(id);
+#endif
+            var ids=devices.BoundDevices(affected);
+            foreach(string id in ids)
+            {
+                devices.Disconnect(id);
+#if M7
+                deviceReports.Remove(id);
+#endif
+            }
+            // Disconnect persists the restore request before touching Android.
+            // Offline devices keep their original proxy and tunnel details for the next scan.
+            if(ids.Length>0) view.devices=devices.Scan(false);
+            var bound=affected.Where(bindings.ContainsKey).ToArray();
+            if(bound.Length==0) return;
+            Roxy.Transaction(()=>{
+                foreach(int port in bound) Roxy.Query("DELETE FROM roxy_bindings WHERE port=?",port);
+            });
+            foreach(int port in bound) bindings.Remove(port);
+        }
+
         void SavePool(JObject input,int port)
         {
             Require(Allowed(port),"请选择 29600–29699 范围内的端口。");
-            Require(!bindings.ContainsKey(port) && !devices.Bound(port) && !sessions.ContainsKey(port),"请先解除设备、会话或浏览器绑定。");
             JObject old;
             ports.TryGetValue(port,out old);
-            if ((string)input["action"]=="removePool")
+            bool removing=(string)input["action"]=="removePool";
+            if (removing)
             {
                 Require(old!=null,"找不到代理池。");
+                EndBoundSessions(new[]{port});
                 ports.Remove(port);
             }
             else
             {
+                Require(!bindings.ContainsKey(port) && !devices.Bound(port) && !sessions.ContainsKey(port),"请先解除设备、会话或浏览器绑定。");
                 Require((old!=null)==((bool?)input["edit"] ?? false),"代理池状态有变化，请刷新。");
                 string type=(string)input["strategy"], protocol=(string)input["protocol"];
                 var ids=input["ids"].ToObject<string[]>();
@@ -344,7 +385,12 @@ namespace ProxyPortManager
                 ports[port]["createdAt"]=old==null?Files.Now:((long?)old["createdAt"]??Files.Now);
 #endif
             }
-            try { Reload(); WritePools(); }
+            try
+            {
+                Reload();
+                if(removing) ReleaseBindings(new HashSet<int>{port});
+                WritePools();
+            }
             catch
             {
                 if (old!=null) ports[port]=old; else ports.Remove(port);

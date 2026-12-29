@@ -37,10 +37,9 @@ export class SubscriptionService {
   #change(operation, onFailure) {
     const run = async () => {
       try {
-        return await this.applyChange(synchronize => this.store.transaction(async () => {
-          const update = {}
-          const result = await operation(update)
-          await synchronize?.(update)
+        return await this.applyChange((synchronize, prepareRemoval) => this.store.transaction(async () => {
+          const result = await operation(prepareRemoval)
+          await synchronize?.()
           return result
         }))
       } catch (error) {
@@ -132,11 +131,12 @@ export class SubscriptionService {
   }
 
   async remove(id, validate = async () => {}) {
-    return this.#change(async update => {
+    return this.#change(async prepareRemoval => {
       if (!this.store.get(id)) throw new Error('订阅不存在')
       // Include inactive nodes left behind by earlier subscription refreshes.
-      update.removedNodeIds = new Set(this.store.nodeIds(id))
-      await validate(update.removedNodeIds)
+      const nodeIds = new Set(this.store.nodeIds(id))
+      await validate(nodeIds)
+      await prepareRemoval?.(nodeIds)
       this.store.delete(id)
     }, error => {
       if (!error.status || error.status >= 500) this.store.recordFailure(id, error.message)

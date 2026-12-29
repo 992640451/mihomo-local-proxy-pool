@@ -62,8 +62,6 @@ export async function createServices(config, stores) {
 
   const deviceStore = new DeviceStore(files.devices)
   await deviceStore.initialize()
-  coreOptions.isPortBound = port => Boolean(roxyStore?.binding(port)) || Object.values(deviceStore.bindings).some(binding =>
-    binding.nextPort === port || (binding.port === port && (binding.enabled || binding.phase !== 'disconnected')))
   const bridge = config.adbBridgeToken ? new BridgeClient(config.adbBridgeToken) : null
   const controller = new ObservationController()
   let entrySync = null
@@ -99,6 +97,8 @@ export async function createServices(config, stores) {
     })
   }
 
+  coreOptions.deviceService = deviceService
+  coreOptions.browserService = roxyService
   if (subscriptionService) {
     if (embeddedCore) subscriptionService.applyChange = async change => {
       const result = await applyEmbeddedSubscriptionChange(defaultConfigDir(), change, coreOptions)

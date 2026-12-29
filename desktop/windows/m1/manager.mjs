@@ -60,7 +60,6 @@ export class DesktopManager {
       controllerSecret: randomBytes(32).toString('hex'), listenerHost: host, portRanges: firstPort + '-' + (firstPort + 99),
       definitionProvider: () => this.store.definitions({ includeOrphaned: true, includeDisabled: true }),
       dnsSources: () => this.store.activeDnsSources(),
-      isPortBound: port => this.devices.active.some(binding => binding.port === port),
       // No desktop entry monitoring or production client profile reads in M1.
       entrySync: { apply() {} },
     }
@@ -68,6 +67,7 @@ export class DesktopManager {
       controllerUrl: this.options.controllerUrl, secret: this.options.controllerSecret, onExit })
     this.devices = new DesktopDevices(path.join(directory, 'devices.json'),
       async () => ({ listeners: await this.listeners() }), adb || new DesktopAdb(readOnlyDevices, controllerPort + 1))
+    this.options.deviceService = this.devices
     this.rows = []
     this.probes = new Map()
   }
@@ -160,7 +160,10 @@ export class DesktopManager {
         const used = pools.filter(p => p.nodeIds.some(node => ids.has(node)))
         requireValue(!used.length, '请先移除或切换引用此订阅的代理池：' + used.map(p => p.port).join('、'))
       }
-      if (action === 'removeSubscription') await service.remove(id)
+      if (action === 'removeSubscription') {
+        await service.remove(id)
+        if (this.rows.length) await this.scan()
+      }
       else if (action === 'refreshSubscription') await service.refresh(id)
       else if (action === 'renameSubscription') await service.update(id, { name })
       else await service.update(id, { enabled: input.enabled })
@@ -179,11 +182,13 @@ export class DesktopManager {
         await this.subscription(input, pools)
         return '订阅已更新'
       case 'savePool': case 'removePool':
-        requireValue(!this.devices.active.some(b => b.port === port), '请先断开使用此端口的设备。')
-        if (action === 'savePool') await this.savePool(input, pool)
-        else {
+        if (action === 'savePool') {
+          requireValue(!this.devices.active.some(b => b.port === port), '请先断开使用此端口的设备。')
+          await this.savePool(input, pool)
+        } else {
           requireValue(pool && this.allowedPort(port), '代理池不存在。')
           await deleteEmbeddedPort({ source: this.source, port, ...this.options })
+          if (this.rows.length) await this.scan()
         }
         this.probes.delete(port)
         return action === 'savePool' ? '代理池已保存' : '已删除代理池'

@@ -17,7 +17,7 @@ export class DesktopApi {
         const changesPort = ['PUT','DELETE'].includes(req.method) && req.params.port
         const restore = /^\/api\/v1\/config\/apply\/?$/i.test(req.path)
         const bound = value => manager.devices.active.some(b => b.port === value) || stores.roxyStore.binding(value)
-        if (changesPort && (!manager.allowedPort(port) || bound(port))) return res.status(409).json({ error: 'PORT_NOT_AVAILABLE' })
+        if (changesPort && (!manager.allowedPort(port) || (req.method === 'PUT' && bound(port)))) return res.status(409).json({ error: 'PORT_NOT_AVAILABLE' })
         if (restore && (manager.devices.active.length || stores.roxyStore.bindings().length)) {
           return res.status(409).json({ error: 'ACTIVE_BINDINGS' })
         }

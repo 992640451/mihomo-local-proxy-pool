@@ -535,6 +535,30 @@ namespace ProxyPortManager
             Console.WriteLine("PASS entry attribution, ambiguity, trust, encrypted overrides, reload, and rollback");
         }
 #endif
+        FakeAdb AttachTestDevice(int port,bool offline)
+        {
+            devices.Dispose();
+            var adb=new FakeAdb{proxy="127.0.0.1:27901",hidden=offline};
+            adb.tunnels.Add(27901,port);
+            string file=Local("devices.json");
+            Files.Save(file,new {version=1,bindings=new {qa=new {deviceId="qa",port,devicePort=27901,
+                previousProxy="null",phase="connected",enabled=true}}});
+            devices=new Android(file,false,adb);
+            return adb;
+        }
+
+        void AttachTestBrowser(int port)
+        {
+            string window="window-"+port;
+            Roxy.Query("INSERT INTO roxy_bindings VALUES(?,?,NULL,?,?,NULL,?,?,?)",port,"fixture",window,window,false,Files.Now,Files.Now);
+            LoadBrowser();
+            var lease=new Lease{port=port,profileId=window,state="active",sessionId=Guid.NewGuid().ToString(),
+                launchId=Guid.NewGuid().ToString(),nodeId=(string)ports[port]["nodeId"]};
+            History.Query("INSERT INTO proxy_sessions VALUES(?,?,?,?,?)",lease.sessionId,port,lease.launchId,lease.state,Files.Json(lease));
+            sessions.Add(port,lease);
+            running.Add(port);
+        }
+
         void SubscriptionRemovalChecks(string id,string retired)
         {
             Action<bool> check=NativeChecks.Assert;
@@ -551,6 +575,13 @@ namespace ProxyPortManager
             add(29602,"round-robin",new[]{keep[1],current,keep[0]});
             add(29603,"select",new[]{keep[0]});
             add(29604,Rotation,new[]{current,keep[1]});
+            add(29605,Rotation,keep);
+            AttachTestBrowser(29604);
+            AttachTestBrowser(29605);
+            var adb=AttachTestDevice(29601,false);
+#if M7
+            reconnects["queued"]=Pools().Single(p=>p.port==29602);
+#endif
             string saved=File.ReadAllText(Local("pools.json"));
             string before=Files.Json(ports);
             sessions.Add(29602,new Lease{port=29602,nodeId=keep[1],state="recovery-required"});
@@ -558,8 +589,15 @@ namespace ProxyPortManager
             catch(UserError e) { check(e.Message.Contains("29602")); }
             finally { sessions.Remove(29602); }
             check(Files.Json(ports)==before && File.ReadAllText(Local("pools.json"))==saved && raw.ContainsKey(current));
+            check(adb.writes==0 && sessions.Count==2 && bindings.Count==2);
             check(Subs.One("SELECT 1 FROM desktop_restore")==null);
             Execute(remove);
+            check(adb.proxy=="null" && !adb.tunnels.ContainsKey(27901) && devices.Count==0);
+            LoadBrowser();
+            check(bindings.Keys.Single()==29605 && sessions.Keys.Single()==29605 && running.Single()==29605);
+#if M7
+            check(reconnects.Count==0);
+#endif
             check(!ports.ContainsKey(29600) && !raw.ContainsKey(retired) && !raw.ContainsKey(current));
             check(SubscriptionNodeIds(id).Count==0 && view.nodes.Select(n=>n.id).SequenceEqual(keep));
             check((string)ports[29601]["nodeId"]==keep[0] && (string)ports[29601]["strategy"]=="select");
@@ -568,6 +606,17 @@ namespace ProxyPortManager
             check((string)ports[29604]["strategy"]=="select" && !(bool)ports[29604]["enabled"]);
             check(JToken.DeepEquals(Files.Read(Local("pools.json"))["ports"],JObject.FromObject(ports)));
             check(!File.ReadAllText(Config).Contains(current) && Subs.One("SELECT 1 FROM desktop_restore")==null);
+            Execute(JObject.FromObject(new {action="removePool",port=29605}));
+            LoadBrowser();
+            check(bindings.Count==0 && sessions.Count==0 && running.Count==0);
+            check(History.One("SELECT 1 FROM proxy_sessions WHERE state!='ended'")==null);
+            adb=AttachTestDevice(29603,true);
+            Execute(JObject.FromObject(new {action="removePool",port=29603}));
+            check(!ports.ContainsKey(29603) && devices.Count==1 && view.devices.Single().state=="pending");
+            adb.hidden=false;
+            devices.Scan(false);
+            check(devices.Count==0 && adb.proxy=="null" && !adb.tunnels.ContainsKey(27901));
+            Console.WriteLine("PASS automatic device restoration, queued cleanup and browser session release on subscription and port removal");
             Execute(JObject.FromObject(new {action="removeSubscription",id=view.subscriptions.Single().id}));
             check(ports.Count==0 && raw.Count==0 && !Files.Read(Local("pools.json"))["ports"].HasValues);
             Console.WriteLine("PASS subscription removal: retired nodes, mixed pools, session protection, rollback and persistence");
